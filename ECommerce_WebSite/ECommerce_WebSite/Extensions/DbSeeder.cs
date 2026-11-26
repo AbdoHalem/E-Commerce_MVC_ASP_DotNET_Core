@@ -10,8 +10,9 @@ namespace ECommerce_WebSite.Extensions
             // 1. Resolve RoleManager and UserManager from the DI Container
             var roleManager = serviceProvider.GetRequiredService<RoleManager<IdentityRole>>();
             var userManager = serviceProvider.GetRequiredService<UserManager<App_User>>();
+            var configuration = serviceProvider.GetRequiredService<IConfiguration>();
 
-            // 2. Define the roles we want in our system
+            // 2. Define the system roles
             string[] roleNames = { "Admin", "Customer" };
 
             // 3. Loop through and create them if they don't exist
@@ -24,14 +25,14 @@ namespace ECommerce_WebSite.Extensions
                 }
             }
 
-            // 4. Assign the Admin role to your specific email
-            string adminEmail = "abdohalem305@gmail.com";
-            var adminUser = await userManager.FindByEmailAsync(adminEmail);
+            // Read Admin Email securely from Configuration (User Secrets / Env Vars)
+            string? adminEmail = configuration["AdminSettings:Email"];
 
-            if (adminUser != null)
+            if (!string.IsNullOrWhiteSpace(adminEmail))
             {
+                var adminUser = await userManager.FindByEmailAsync(adminEmail);
                 // Check if the user already has the Admin role
-                if (!await userManager.IsInRoleAsync(adminUser, "Admin"))
+                if (adminUser != null && !await userManager.IsInRoleAsync(adminUser, "Admin"))
                 {
                     // Assign the Admin role
                     await userManager.AddToRoleAsync(adminUser, "Admin");
