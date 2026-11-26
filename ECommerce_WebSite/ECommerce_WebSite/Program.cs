@@ -14,7 +14,7 @@ namespace ECommerce_WebSite
         {
             var builder = WebApplication.CreateBuilder(args);
 
-            // Add services to the container.
+            #region Add services to the DI container.
             builder.Services.AddControllersWithViews();
             builder.Services.AddDbContext<ECommContext>(s =>
             {
@@ -24,6 +24,7 @@ namespace ECommerce_WebSite
             {
                 s.SignIn.RequireConfirmedEmail = false;
             }).AddEntityFrameworkStores<ECommContext>();
+
             // Register the repositories
             builder.Services.AddScoped(typeof(IEntityRepo<>), typeof(EntityRepo<>)); // If using Generic Repo
             // Register the Unit of Work
@@ -32,11 +33,15 @@ namespace ECommerce_WebSite
             // MUST be added before builder.Build()
             builder.Services.AddSession();
 
+            // Add global anti-forgery token validation for all state-changing requests (POST, PUT, DELETE)
+            builder.Services.AddControllersWithViews(options =>
+            {
+                options.Filters.Add(new Microsoft.AspNetCore.Mvc.AutoValidateAntiforgeryTokenAttribute());
+            });
+            #endregion
             var app = builder.Build();
 
-            // ======================================================
-            // SEED ROLES AND ADMIN USER
-            // ======================================================
+            #region SEED ROLES AND ADMIN USER
             // We must create a scope to resolve scoped services like UserManager
             using (var scope = app.Services.CreateScope())
             {
@@ -52,7 +57,7 @@ namespace ECommerce_WebSite
                     Console.WriteLine("An error occurred while seeding the database: " + ex.Message);
                 }
             }
-            // ======================================================
+            #endregion
 
             // Configure the HTTP request pipeline.
             if (!app.Environment.IsDevelopment())
@@ -62,6 +67,7 @@ namespace ECommerce_WebSite
                 app.UseHsts();
             }
 
+            #region Localization
             // Set the default culture of the application to Egypt (ar-EG)
             // This will automatically make .ToString("C") output Egyptian Pounds
             var supportedCultures = new[] { "ar-EG" };
@@ -71,6 +77,7 @@ namespace ECommerce_WebSite
                 .AddSupportedUICultures(supportedCultures);
 
             app.UseRequestLocalization(localizationOptions);
+            #endregion
 
             app.UseHttpsRedirection();
             app.UseStaticFiles();
