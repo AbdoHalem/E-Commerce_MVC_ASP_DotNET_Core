@@ -1,12 +1,10 @@
 ﻿using ECommerce_WebSite.Areas.Admin.ViewModels;
+using ECommerce_WebSite.Extensions;
 using Entities.Models;
 using Entities.UnitOfWork;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
-using System;
-using System.IO;
-using System.Linq;
+
 namespace ECommerce_WebSite.Areas.Admin.Controllers
 {
     [Area("Admin")]
@@ -15,7 +13,7 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
     {
         readonly IUnitOfWork _unitOfWork;
         readonly IWebHostEnvironment _webHostEnvironment;
-        // Inject both UnitOfWork and WebHostEnvironment
+
         public ProductController(IUnitOfWork unitOfWork, IWebHostEnvironment webHostEnvironment)
         {
             _unitOfWork = unitOfWork;
@@ -45,32 +43,39 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult Create(ProductVM model)
+        [RequestSizeLimit(6_000_000)]   // Reject requests larger than ~6MB early
+        public async Task<IActionResult> Create(ProductVM model)
         {
             if (ModelState.IsValid)
             {
-                string uniqueFileName = "/images/products/default.png"; // Default image
-                // 1. Handle Image Upload if a file was selected
+                string imageUrl = "/images/products/default.png";
+
+                // 1. Validate and save uploaded image securely
                 if (model.ImageFile != null)
                 {
-                    // Get the path to wwwroot/images/products
-                    string uploadsFolder = Path.Combine(_webHostEnvironment.WebRootPath, "images", "products");
-
-                    //// Create the folder if it doesn't exist
-                    //Directory.CreateDirectory(uploadsFolder);
-
-                    // Generate a unique filename using Guid to prevent overwriting files with the same name
-                    uniqueFileName = Guid.NewGuid().ToString() + "_" + model.ImageFile.FileName;
-                    string filePath = Path.Combine(uploadsFolder, uniqueFileName);
-                    
-                    // Save the file to the server
-                    using(var fileStream = new FileStream(filePath, FileMode.Create))
+                    var (ok, error, ext) = await ImageUploadValidator.ValidateAsync(model.ImageFile);
+                    if (!ok)
                     {
-                        model.ImageFile.CopyTo(fileStream);
+                        ModelState.AddModelError(nameof(model.ImageFile), error!);
+                        ViewBag.CategoriesList = _unitOfWork.categoryRepo.GetAll().ToList();
+                        return View(model);
                     }
-                    // Update the path to be saved in the database
-                    uniqueFileName = "/images/products/" + uniqueFileName;
+
+                    string uploadsFolder = Path.Combine(_webHostEnvironment.WebRootPath, "images", "products");
+                    Directory.CreateDirectory(uploadsFolder);
+
+                    // Use strictly a GUID + validated extension (never trust user's FileName)
+                    string safeFileName = $"{Guid.NewGuid():N}{ext}";
+                    string filePath = Path.Combine(uploadsFolder, safeFileName);
+
+                    await using (var fileStream = new FileStream(filePath, FileMode.Create))
+                    {
+                        await model.ImageFile.CopyToAsync(fileStream);
+                    }
+
+                    imageUrl = "/images/products/" + safeFileName;
                 }
+
                 // 2. Map ViewModel to Entity
                 var newProduct = new Product
                 {
@@ -81,9 +86,10 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
                     IsActive = model.IsActive,
                     Description = model.Description,
                     CategoryId = model.CategoryId,
-                    ImageUrl = uniqueFileName,
-                    CreatedAt = DateTime.Now
+                    ImageUrl = imageUrl,
+                    CreatedAt = DateTime.UtcNow
                 };
+
                 // 3. Save to database
                 _unitOfWork.productRepo.Add(newProduct);
                 _unitOfWork.SaveTransact();
@@ -91,7 +97,7 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
                 TempData["SuccessMessage"] = "Product created successfully!";
                 return RedirectToAction(nameof(Index));
             }
-            // If validation fails, reload the dropdown list
+
             ViewBag.CategoriesList = _unitOfWork.categoryRepo.GetAll().ToList();
             return View(model);
         }
@@ -124,7 +130,8 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult Edit(ProductVM model)
+        [RequestSizeLimit(6_000_000)]
+        public async Task<IActionResult> Edit(ProductVM model)
         {
             if(ModelState.IsValid)
             {
@@ -132,10 +139,17 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
                 if(product == null)
                     return NotFound();
 
-                // 1. Handle Image Update
+                // 1. Validate new image FIRST before deleting the old one
                 if (model.ImageFile != null)
                 {
-                    // Delete the old image if it's not the default one
+                    var (ok, error, ext) = await ImageUploadValidator.ValidateAsync(model.ImageFile);
+                    if (!ok)
+                    {
+                        ModelState.AddModelError(nameof(model.ImageFile), error!);
+                        ViewBag.CategoriesList = _unitOfWork.categoryRepo.GetAll().ToList();
+                        return View(model);
+                    }
+                    // Delete old image only after new image passed validation
                     if (!string.IsNullOrEmpty(product.ImageUrl) && product.ImageUrl != "/images/products/default.png")
                     {
                         string oldImagePath = Path.Combine(_webHostEnvironment.WebRootPath, product.ImageUrl.TrimStart('/'));
@@ -144,17 +158,20 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
                             System.IO.File.Delete(oldImagePath);
                         }
                     }
+
                     // Save the new image
                     string uploadsFolder = Path.Combine(_webHostEnvironment.WebRootPath, "images", "products");
-                    string uniqueFileName = Guid.NewGuid().ToString() + "_" + model.ImageFile.FileName;
-                    string filePath = Path.Combine(uploadsFolder, uniqueFileName);
-                    using (var fileStream = new FileStream(filePath, FileMode.Create))
+                    Directory.CreateDirectory(uploadsFolder);
+
+                    string safeFileName = $"{Guid.NewGuid():N}{ext}";
+                    string filePath = Path.Combine(uploadsFolder, safeFileName);
+                    await using (var fileStream = new FileStream(filePath, FileMode.Create))
                     {
                         model.ImageFile.CopyTo(fileStream);
                     }
 
                     // Update the entity with the new image path
-                    product.ImageUrl = "/images/products/" + uniqueFileName;
+                    product.ImageUrl = "/images/products/" + safeFileName;
                 }
                 // 2. Update other properties
                 product.Name = model.Name;
@@ -172,6 +189,7 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
                 TempData["SuccessMessage"] = "Product updated successfully!";
                 return RedirectToAction(nameof(Index));
             }
+
             ViewBag.CategoriesList = _unitOfWork.categoryRepo.GetAll().ToList();
             return View(model);
         }
