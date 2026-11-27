@@ -39,6 +39,12 @@ namespace ECommerce_WebSite.Controllers
         [HttpPost]
         public IActionResult Add(int productId, int quantity = 1)
         {
+            if (quantity < 1)
+            {
+                TempData["Error"] = "Quantity must be more than 0";
+                return RedirectToAction("Index", "Catalog");
+            }
+
             // 1. Fetch the product from the database using UnitOfWork
             Product product = _unitOfWork.productRepo.GetById(productId);
             if (product == null || !product.IsActive)
@@ -59,7 +65,7 @@ namespace ECommerce_WebSite.Controllers
                 else
                 {
                     TempData["Error"] = $"Sorry, only {product.StockQuantity} items available in stock.";
-                    return RedirectToAction("Details", "Catalog", new { id = product });
+                    return RedirectToAction("Details", "Catalog", new { id = product.Id });
                 }
             }
             else
@@ -75,11 +81,14 @@ namespace ECommerce_WebSite.Controllers
                         Quantity = quantity
                     });
                 }
+                else
+                {
+                    TempData["Error"] = $"Sorry, only {product.StockQuantity} items available in stock.";
+                    return RedirectToAction("Details", "Catalog", new { id = product.Id });
+                }
             }
             // 4. Save the updated cart back to the session
             HttpContext.Session.SetJson(CartSessionKey, cart);
-
-            // Redirect to the Cart Index page to see the updated cart
             return RedirectToAction("Index");
         }
 
@@ -90,13 +99,16 @@ namespace ECommerce_WebSite.Controllers
         [HttpPost]
         public IActionResult Update(int productId, int quantity)
         {
+            if (quantity < 1)
+                return BadRequest("Quantity must be more than 0.");
+
             var cart = HttpContext.Session.GetJson<List<CartItemVM>>(CartSessionKey);
             if(cart != null)
             {
                 var item = cart.FirstOrDefault(c => c.ProductId == productId);
                 if(item != null)
                 {
-                    // Optionally: Fetch product again to ensure they don't exceed stock limit
+                    // Fetch product again to ensure they don't exceed stock limit
                     var product = _unitOfWork.productRepo.GetById(productId);
                     if(quantity <= product.StockQuantity && quantity > 0)
                     {

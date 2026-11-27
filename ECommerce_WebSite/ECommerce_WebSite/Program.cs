@@ -6,39 +6,68 @@ using Entities.UnitOfWork;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
+//#define DEFAULT_LOCKOUT_TIME_SPAN 5
+
 namespace ECommerce_WebSite
 {
     public class Program
     {
+        public static short DEFAULT_LOCKOUT_TIME_SPAN = 5;
         public static void Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
 
+            // Hide Kestrel Server header for security
+            builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
+
             #region Add services to the DI container.
-            builder.Services.AddControllersWithViews();
-            builder.Services.AddDbContext<ECommContext>(s =>
-            {
-                s.UseSqlServer(builder.Configuration.GetConnectionString("con1"));
-            });
-            builder.Services.AddIdentity<App_User, IdentityRole>(s =>
-            {
-                s.SignIn.RequireConfirmedEmail = false;
-            }).AddEntityFrameworkStores<ECommContext>();
-
-            // Register the repositories
-            builder.Services.AddScoped(typeof(IEntityRepo<>), typeof(EntityRepo<>)); // If using Generic Repo
-            // Register the Unit of Work
-            builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
-
-            // MUST be added before builder.Build()
-            builder.Services.AddSession();
-
             // Add global anti-forgery token validation for all state-changing requests (POST, PUT, DELETE)
             builder.Services.AddControllersWithViews(options =>
             {
                 options.Filters.Add(new Microsoft.AspNetCore.Mvc.AutoValidateAntiforgeryTokenAttribute());
             });
+
+            builder.Services.AddDbContext<ECommContext>(s =>
+            {
+                s.UseSqlServer(builder.Configuration.GetConnectionString("con1"));
+            });
+            // Hardened Identity Policy & Account Lockout
+            builder.Services.AddIdentity<App_User, IdentityRole>(s =>
+            {
+                s.SignIn.RequireConfirmedEmail = false; // Keep false until email service is implemented
+                s.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(DEFAULT_LOCKOUT_TIME_SPAN);
+                s.Lockout.MaxFailedAccessAttempts = 5;
+                s.Lockout.AllowedForNewUsers = true;
+
+                s.Password.RequiredLength = 8;
+                s.Password.RequireDigit = true;
+                s.Password.RequireUppercase = true;
+                s.Password.RequireLowercase = true;
+                s.Password.RequireNonAlphanumeric = true;
+            }).AddEntityFrameworkStores<ECommContext>();
+
+            // Register the repositories & unit of work
+            builder.Services.AddScoped(typeof(IEntityRepo<>), typeof(EntityRepo<>));
+            builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
+
+            // Hardened Session Cookie Settings
+            builder.Services.AddSession(options =>
+            {
+                options.IdleTimeout = TimeSpan.FromMinutes(30);
+                options.Cookie.HttpOnly = true;
+                options.Cookie.IsEssential = true;
+                options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+                options.Cookie.SameSite = SameSiteMode.Lax;
+                options.Cookie.Name = ".HalemStore.Session";
+            });
+
+            // Extend HSTS duration to 1 year for production
+            builder.Services.AddHsts(options =>
+            {
+                options.MaxAge = TimeSpan.FromDays(365);
+            });
             #endregion
+
             var app = builder.Build();
 
             #region SEED ROLES AND ADMIN USER
@@ -63,9 +92,33 @@ namespace ECommerce_WebSite
             if (!app.Environment.IsDevelopment())
             {
                 app.UseExceptionHandler("/Home/Error");
-                // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
                 app.UseHsts();
             }
+
+            #region Security Headers Middleware
+            app.Use(async (context, next) =>
+            {
+                var headers = context.Response.Headers;
+                headers["X-Content-Type-Options"] = "nosniff";
+                headers["X-Frame-Options"] = "DENY";
+                headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+                headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+                // Allow Visual Studio Hot Reload / BrowserLink WebSockets only in Development
+                var connectSrc = app.Environment.IsDevelopment()
+                    ? "'self' ws: wss: http://localhost:*"
+                    : "'self'";
+
+                //headers["Content-Security-Policy-Report-Only"] =
+                headers["Content-Security-Policy"] =
+                    "default-src 'self'; " +
+                    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; " +
+                    "script-src 'self'; " +
+                    "font-src 'self' https://cdn.jsdelivr.net; " +
+                    "img-src 'self' data:; " +
+                    "frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+                await next();
+            });
+            #endregion
 
             #region Localization
             // Set the default culture of the application to Egypt (ar-EG)

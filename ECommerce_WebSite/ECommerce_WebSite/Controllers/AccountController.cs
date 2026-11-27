@@ -17,9 +17,7 @@ namespace ECommerce_WebSite.Controllers
             _signInManager = signInManager;
         }
         // ========================= Actions =========================
-        // ==========================================
-        // REGISTER
-        // ==========================================
+        #region REGISTER
         [HttpGet]
         public IActionResult Register()
         {
@@ -59,13 +57,12 @@ namespace ECommerce_WebSite.Controllers
             // If we got this far, something failed, redisplay form
             return View(model);
         }
+        #endregion
 
+        #region LOGIN
         // ==========================================
-        // LOGIN
-        // ==========================================
-
         [HttpGet]
-        public IActionResult Login(string returnUrl = null)
+        public IActionResult Login(string? returnUrl = null)
         {
             // Store the returnUrl in ViewData so we can use it after login
             ViewData["ReturnUrl"] = returnUrl;
@@ -74,14 +71,15 @@ namespace ECommerce_WebSite.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> LoginAsync(LoginVM model, string returnUrl = null)
+        public async Task<IActionResult> LoginAsync(LoginVM model, string? returnUrl = null)
         {
             ViewData["returnUrl"] = returnUrl;
             if (ModelState.IsValid)
             {
+
                 // 1. Attempt to sign in using the Email as the UserName
-                // PasswordSignInAsync parameters: userName, password, isPersistent, lockoutOnFailure
-                var result = await _signInManager.PasswordSignInAsync(model.Email, model.Password, model.RememberMe, lockoutOnFailure: false);
+                // Enable lockoutOnFailure to prevent brute-force attacks
+                var result = await _signInManager.PasswordSignInAsync(model.Email, model.Password, model.RememberMe, lockoutOnFailure: true);
                 if(result.Succeeded)
                 {
                     // 2. Check if the user was trying to access a secure page before logging in
@@ -95,21 +93,24 @@ namespace ECommerce_WebSite.Controllers
                         return RedirectToAction("Index", "Catalog");
                     }
                 }
-                else
+
+                if (result.IsLockedOut)
                 {
-                    // 3. Invalid credentials
-                    ModelState.AddModelError(string.Empty, "Invalid login attempt.");
+                    ModelState.AddModelError(string.Empty, $"Account locked due to multiple failed login attempts. Please try again in {Program.DEFAULT_LOCKOUT_TIME_SPAN} minutes.");
                     return View(model);
                 }
+
+                // 3. Invalid credentials
+                ModelState.AddModelError(string.Empty, "Invalid login attempt.");
+                return View(model);
             }
             // If something failed, redisplay form
             return View(model);
         }
+        #endregion
 
-        // ==========================================
-        // LOGOUT
-        // ==========================================
 
+        #region LOGOUT
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Logout()
@@ -118,5 +119,6 @@ namespace ECommerce_WebSite.Controllers
             await _signInManager.SignOutAsync();
             return RedirectToAction("Index", "Catalog");
         }
+        #endregion
     }
 }
