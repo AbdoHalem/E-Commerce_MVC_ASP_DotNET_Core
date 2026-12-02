@@ -1,10 +1,5 @@
-﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace Entities.Models
 {
@@ -12,6 +7,8 @@ namespace Entities.Models
     {
         [Key]
         public int Id { get; set; }     // PK: Item Id
+        [Timestamp]
+        public byte[] RowVersion { get; set; } = Array.Empty<byte>();
         [ForeignKey(nameof(Order))]
         public int OrderId { get; set; }    // FK
         [ForeignKey(nameof(Product))]
