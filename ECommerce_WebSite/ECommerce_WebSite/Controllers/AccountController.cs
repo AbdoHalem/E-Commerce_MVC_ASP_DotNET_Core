@@ -116,6 +116,7 @@ namespace ECommerce_WebSite.Controllers
         public async Task<IActionResult> Logout()
         {
             // Sign the user out and clear the authentication cookie
+            HttpContext.Session.Clear(); // Clear cart & session data on logout
             await _signInManager.SignOutAsync();
             return RedirectToAction("Index", "Catalog");
         }

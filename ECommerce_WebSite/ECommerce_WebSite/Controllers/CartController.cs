@@ -8,9 +8,9 @@ namespace ECommerce_WebSite.Controllers
 {
     public class CartController : Controller
     {
-        IUnitOfWork _unitOfWork;
-        const String CartSessionKey = "MyCartSession";
-        // Injecting the Unit of Work
+        private readonly IUnitOfWork _unitOfWork;
+        private const string CartSessionKey = "MyCartSession";
+
         public CartController(IUnitOfWork unitOfWork)
         {
             _unitOfWork = unitOfWork;
@@ -37,7 +37,7 @@ namespace ECommerce_WebSite.Controllers
          * Adds a product to the session cart.
          */
         [HttpPost]
-        public IActionResult Add(int productId, int quantity = 1)
+        public async Task<IActionResult> Add(int productId, int quantity = 1)
         {
             if (quantity < 1)
             {
@@ -46,18 +46,17 @@ namespace ECommerce_WebSite.Controllers
             }
 
             // 1. Fetch the product from the database using UnitOfWork
-            Product product = _unitOfWork.productRepo.GetById(productId);
+            var product = await _unitOfWork.productRepo.GetByIdAsync(productId);
             if (product == null || !product.IsActive)
                 return NotFound();
 
             // 2. Retrieve existing cart from session
-            var cart = HttpContext.Session.GetJson<List<CartItemVM>>(CartSessionKey) ?? new List<CartItemVM>();
-            
+            var cart = HttpContext.Session.GetJson<List<CartItemVM>>(CartSessionKey) ?? new List<CartItemVM>(); 
             // 3. Check if the product is already in the cart
             var existingItem = cart.FirstOrDefault(c => c.ProductId == productId);
             if(existingItem != null)
             {
-                // If it exists, just increase the quantity (Check stock first!)
+                // If it exists, just increase the quantity (Check stock first)
                 if(existingItem.Quantity + quantity <= product.StockQuantity)
                 {
                     existingItem.Quantity += quantity;
@@ -97,7 +96,7 @@ namespace ECommerce_WebSite.Controllers
          * Updates the quantity of a specific item in the cart.
          */
         [HttpPost]
-        public IActionResult Update(int productId, int quantity)
+        public async Task<IActionResult> Update(int productId, int quantity)
         {
             if (quantity < 1)
                 return BadRequest("Quantity must be more than 0.");
@@ -109,8 +108,8 @@ namespace ECommerce_WebSite.Controllers
                 if(item != null)
                 {
                     // Fetch product again to ensure they don't exceed stock limit
-                    var product = _unitOfWork.productRepo.GetById(productId);
-                    if(quantity <= product.StockQuantity && quantity > 0)
+                    var product = await _unitOfWork.productRepo.GetByIdAsync(productId);
+                    if (product != null && quantity <= product.StockQuantity)
                     {
                         item.Quantity = quantity;
                         HttpContext.Session.SetJson(CartSessionKey, cart);
@@ -128,7 +127,7 @@ namespace ECommerce_WebSite.Controllers
         public IActionResult Remove(int productId)
         {
             var cart = HttpContext.Session.GetJson<List<CartItemVM>>(CartSessionKey);
-            if(cart != null )
+            if(cart != null)
             {
                 // Remove all items that match the productId
                 cart.RemoveAll(c => c.ProductId == productId);
