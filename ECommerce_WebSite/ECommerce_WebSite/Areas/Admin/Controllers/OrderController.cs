@@ -3,27 +3,32 @@ using Entities.Models;
 using Entities.UnitOfWork;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace ECommerce_WebSite.Areas.Admin.Controllers
 {
-    // Specify the Area and restrict access to Admins only
     [Area("Admin")]
     [Authorize(Roles = "Admin")]
     public class OrderController : Controller
     {
-        readonly IUnitOfWork _unitOfWork;
+        private readonly IUnitOfWork _unitOfWork;
         public OrderController(IUnitOfWork unitOfWork)
         {
             _unitOfWork = unitOfWork;
         }
+
         // ======================== Actions ========================
         /**
          * INDEX: List all orders in the system
          */
-        public IActionResult Index()
+        public async Task<IActionResult> Index()
         {
             // Fetch all orders and order them by the most recent first
-            var allOrders = _unitOfWork.orderRepo.GetAll().OrderByDescending(o => o.OrderDate).ToList();
+            var allOrders = await _unitOfWork.orderRepo
+                .Query()
+                .OrderByDescending(o => o.OrderDate)
+                .ToListAsync();
+
             return View(allOrders);
         }
 
@@ -31,17 +36,20 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
          * DETAILS: View order items and shipping info
          */
         [HttpGet]
-        public IActionResult Details(int id)
+        public async Task<IActionResult> Details(int id)
         {
-            var order = _unitOfWork.orderRepo.GetById(id);
+            var order = await _unitOfWork.orderRepo.GetByIdAsync(id);
             if (order == null)
                 return NotFound();
 
             // Fetch related data
-            var orderItems = _unitOfWork.orderItemRepo.FindAll(oi => oi.OrderId == id).ToList();
-            var address = _unitOfWork.addressRepo.GetById(order.ShippingAddressId);
+            var orderItems = await _unitOfWork.orderItemRepo.FindAllAsync(
+                oi => oi.OrderId == id,
+                asNoTracking: true,
+                oi => oi.Product);
 
-            //Map to ViewModel to avoid passing raw entities to the view
+            var address = await _unitOfWork.addressRepo.GetByIdAsync(order.ShippingAddressId);
+
             var viewModel = new AdminOrderDetailsVM
             {
                 OrderId = order.Id,
@@ -49,7 +57,7 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
                 OrderDate = order.OrderDate,
                 TotalAmount = order.TotalAmount,
                 Status = order.Status,
-                ShippingAddress = address,
+                ShippingAddress = address!,
                 Items = orderItems
             };
             return View(viewModel);
@@ -63,34 +71,47 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
         // ==========================================
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult UpdateStatus(int orderId, OrderStatus newStatus)
+        public async Task<IActionResult> UpdateStatus(int orderId, OrderStatus newStatus)
         {
-            var order = _unitOfWork.orderRepo.GetById(orderId);
-            if (order == null) return NotFound();
+            var order = await _unitOfWork.orderRepo.GetByIdAsync(orderId);
+            if (order == null)
+                return NotFound();
 
-            // Business Logic: If the admin cancels the order, we must restore the stock
-            if (newStatus == OrderStatus.Cancelled && order.Status != OrderStatus.Cancelled)
+            await using var transaction = await _unitOfWork.BeginTransactionAsync();
+            try
             {
-                var orderItems = _unitOfWork.orderItemRepo.FindAll(oi => oi.OrderId == orderId).ToList();
-                foreach (var item in orderItems)
+                // Restore stock atomically if cancelling a non-cancelled order
+                if (newStatus == OrderStatus.Cancelled && order.Status != OrderStatus.Cancelled)
                 {
-                    var product = _unitOfWork.productRepo.GetById(item.ProductId);
-                    if (product != null)
+                    var orderItems = await _unitOfWork.orderItemRepo.FindAllAsync(
+                        oi => oi.OrderId == orderId,
+                        asNoTracking: false,
+                        oi => oi.Product);
+
+                    foreach (var item in orderItems)
                     {
-                        // Return items to inventory
-                        product.StockQuantity += item.Quantity;
-                        _unitOfWork.productRepo.Update(product);
+                        if (item.Product != null)
+                        {
+                            item.Product.StockQuantity += item.Quantity;
+                            _unitOfWork.productRepo.Update(item.Product);
+                        }
                     }
                 }
-            }
-            // Update the status
-            order.Status = newStatus;
-            _unitOfWork.orderRepo.Update(order);
-            // Save all changes in a single transaction
-            _unitOfWork.SaveTransact();
-            TempData["SuccessMessage"] = $"Order status successfully updated to {newStatus}!";
 
-            // Redirect back to the details page of the same order
+                order.Status = newStatus;
+                _unitOfWork.orderRepo.Update(order);
+
+                await _unitOfWork.SaveTransactAsync();
+                await transaction.CommitAsync();
+
+                TempData["SuccessMessage"] = $"Order status successfully updated to {newStatus}!";
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                await transaction.RollbackAsync();
+                TempData["ErrorMessage"] = "Order or stock was modified concurrently. Please refresh and try again.";
+            }
+
             return RedirectToAction(nameof(Details), new { id = orderId });
         }
     }
