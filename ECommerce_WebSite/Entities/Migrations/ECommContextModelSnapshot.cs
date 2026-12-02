@@ -199,6 +199,12 @@ namespace Entities.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<int>("ShippingAddressId")
                         .HasColumnType("int");
 
@@ -244,6 +250,12 @@ namespace Entities.Migrations
                     b.Property<int>("Quantity")
                         .HasColumnType("int");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<decimal>("UnitPrice")
                         .HasColumnType("decimal(10,2)");
 
@@ -288,6 +300,12 @@ namespace Entities.Migrations
                     b.Property<decimal>("Price")
                         .HasColumnType("decimal(10,2)");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<string>("SKU")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
@@ -315,6 +333,7 @@ namespace Entities.Migrations
                             IsActive = true,
                             Name = "MacBook Pro 16-inch",
                             Price = 125000.00m,
+                            RowVersion = new byte[0],
                             SKU = "MAC-PRO-16-2024",
                             StockQuantity = 10
                         },
@@ -328,6 +347,7 @@ namespace Entities.Migrations
                             IsActive = true,
                             Name = "Dell XPS 15",
                             Price = 95000.00m,
+                            RowVersion = new byte[0],
                             SKU = "DELL-XPS-15-OLED",
                             StockQuantity = 15
                         },
@@ -341,6 +361,7 @@ namespace Entities.Migrations
                             IsActive = true,
                             Name = "iPhone 15 Pro Max",
                             Price = 60000.00m,
+                            RowVersion = new byte[0],
                             SKU = "IPH-15-PM-256",
                             StockQuantity = 25
                         },
@@ -354,6 +375,7 @@ namespace Entities.Migrations
                             IsActive = true,
                             Name = "Samsung Galaxy S24 Ultra",
                             Price = 55000.00m,
+                            RowVersion = new byte[0],
                             SKU = "SAM-S24-ULT-512",
                             StockQuantity = 20
                         },
@@ -367,6 +389,7 @@ namespace Entities.Migrations
                             IsActive = true,
                             Name = "Classic Cotton T-Shirt",
                             Price = 750.00m,
+                            RowVersion = new byte[0],
                             SKU = "TSHIRT-MEN-BLK-M",
                             StockQuantity = 100
                         },
@@ -380,6 +403,7 @@ namespace Entities.Migrations
                             IsActive = true,
                             Name = "Denim Jeans Relaxed Fit",
                             Price = 1500.00m,
+                            RowVersion = new byte[0],
                             SKU = "JEANS-MEN-BLU-32",
                             StockQuantity = 50
                         });
