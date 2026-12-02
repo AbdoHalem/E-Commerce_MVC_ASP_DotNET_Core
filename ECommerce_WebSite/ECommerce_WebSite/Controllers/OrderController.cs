@@ -5,6 +5,7 @@ using Entities.UnitOfWork;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 
 namespace ECommerce_WebSite.Controllers
@@ -12,8 +13,9 @@ namespace ECommerce_WebSite.Controllers
     [Authorize]  // Only logged-in users can access checkout and their orders
     public class OrderController : Controller
     {
-        IUnitOfWork _unitOfWork;
-        const string CartSessionKey = "MyCartSession";
+        private readonly IUnitOfWork _unitOfWork;
+        private const string CartSessionKey = "MyCartSession";
+
         public OrderController(IUnitOfWork unitOfWork)
         {
             _unitOfWork = unitOfWork;
@@ -23,10 +25,13 @@ namespace ECommerce_WebSite.Controllers
          * GET: /Order/Index
          * Displays the list of orders for the current user.
          */
-        public IActionResult Index()
+        public async Task<IActionResult> Index()
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var userOrders = _unitOfWork.orderRepo.FindAll(o => o.UserId == userId).OrderByDescending(o => o.OrderDate).ToList();
+            var userOrders = await _unitOfWork.orderRepo
+                .Query(o => o.UserId == userId)
+                .OrderByDescending(o => o.OrderDate)
+                .ToListAsync();
             return View(userOrders);
         }
 
@@ -34,17 +39,22 @@ namespace ECommerce_WebSite.Controllers
          * GET: /Order/Details/5
          * Displays the details of a specific order.
          */
-        public IActionResult Details(int id)
+        public async Task<IActionResult> Details(int id)
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var order = _unitOfWork.orderRepo.GetById(id);
+            var order = await _unitOfWork.orderRepo.GetByIdAsync(id);
+
             // Security check: Ensure the order exists AND belongs to the logged-in user
             if (order == null || order.UserId != userId)
                 return NotFound();
 
             // Add include to the procut to enable Eager loading and avoid (N+1) problem of lazy loading
-            var orderItems = _unitOfWork.orderItemRepo.FindAll(oi => oi.OrderId == id, oi => oi.Product);
-            var address = _unitOfWork.addressRepo.GetById(order.ShippingAddressId);
+            var orderItems = await _unitOfWork.orderItemRepo.FindAllAsync(
+                oi => oi.OrderId == id,
+                asNoTracking: true,
+                oi => oi.Product);
+
+            var address = await _unitOfWork.addressRepo.GetByIdAsync(order.ShippingAddressId);
 
             var viewModel = new OrderDetailsVM
             {
@@ -53,7 +63,7 @@ namespace ECommerce_WebSite.Controllers
                 OrderDate = order.OrderDate,
                 TotalAmount = order.TotalAmount,
                 Status = order.Status,
-                ShippingAddress = address,
+                ShippingAddress = address!,
                 Items = orderItems
             };
             return View(viewModel);
@@ -64,17 +74,38 @@ namespace ECommerce_WebSite.Controllers
          * Displays the checkout page with the user's addresses and cart summary.
          */
         [HttpGet]
-        public IActionResult Checkout()
+        public async Task<IActionResult> Checkout()
         {
             var cart = HttpContext.Session.GetJson<List<CartItemVM>>(CartSessionKey);
-            // If cart is empty, redirect back to Catalog
             if (cart == null || cart.Count == 0)
                 return RedirectToAction("Index", "Catalog");
 
             // Get the ID of the currently logged-in user
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             // Fetch user addresses to show in the dropdown
-            var userAddresses = _unitOfWork.addressRepo.FindAll(a => a.UserId == userId);
+            var userAddresses = await _unitOfWork.addressRepo.FindAllAsync(a => a.UserId == userId);
+
+            // Re-sync cart prices with current DB prices before displaying checkout summary (SEC-012)
+            var productIds = cart.Select(c => c.ProductId).Distinct().ToList();
+            var dbProducts = await _unitOfWork.productRepo
+                .Query(p => productIds.Contains(p.Id) && p.IsActive)
+                .ToDictionaryAsync(p => p.Id);
+
+            bool priceUpdated = false;
+            foreach (var item in cart)
+            {
+                if (dbProducts.TryGetValue(item.ProductId, out var prod) && item.Price != prod.Price)
+                {
+                    item.Price = prod.Price;
+                    priceUpdated = true;
+                }
+            }
+
+            if (priceUpdated)
+            {
+                HttpContext.Session.SetJson(CartSessionKey, cart);
+                TempData["WarningMessage"] = "Some product prices were updated to reflect current store prices.";
+            }
 
             var viewModel = new CheckoutVM
             {
@@ -90,13 +121,24 @@ namespace ECommerce_WebSite.Controllers
          * Processes the order transaction securely.
          */
         [HttpPost]
-        public IActionResult Checkout(CheckoutVM model)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Checkout(CheckoutVM model)
         {
             var cart = HttpContext.Session.GetJson<List<CartItemVM>>(CartSessionKey);
             if (cart == null || cart.Count == 0)
                 return RedirectToAction("Index", "Catalog");
+
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            model.UserAddresses = _unitOfWork.addressRepo.FindAll(a => a.UserId == userId);
+            if (string.IsNullOrEmpty(userId))
+                return Challenge();
+
+            model.UserAddresses = await _unitOfWork.addressRepo.FindAllAsync(a => a.UserId == userId);
+
+            // Verify the selected address actually belongs to the current user (IDOR protection)
+            if (!model.UserAddresses.Any(a => a.Id == model.SelectedAddressId))
+            {
+                ModelState.AddModelError(nameof(model.SelectedAddressId), "Please select a valid shipping address.");
+            }
 
             if (!ModelState.IsValid)
             {
@@ -105,63 +147,97 @@ namespace ECommerce_WebSite.Controllers
                 return View(model);
             }
             // ==========================================
-            // ATOMIC TRANSACTION LOGIC START
+            // ATOMIC TRANSACTION & CONCURRENCY SAFE CHECKOUT
             // ==========================================
-            // Step 1: Validate stock for all items BEFORE creating anything
-            foreach (var item in cart)
+            await using var transaction = await _unitOfWork.BeginTransactionAsync();
+            try
             {
-                Product product = _unitOfWork.productRepo.GetById(item.ProductId);
-                if(product == null || product.StockQuantity < item.Quantity)
+                // Fetch all required products in ONE query (tracked for stock update)
+                var productIds = cart.Select(c => c.ProductId).Distinct().ToList();
+                var productsList = await _unitOfWork.productRepo.FindAllAsync(
+                    p => productIds.Contains(p.Id),
+                    asNoTracking: false); // Must be tracked so EF Core tracks StockQuantity & RowVersion
+
+                var productsDict = productsList.ToDictionary(p => p.Id);
+
+                decimal calculatedTotal = 0m;
+                var orderItemsToAdd = new List<Order_Item>();
+
+                foreach (var item in cart)
                 {
-                    ModelState.AddModelError("", $"Sorry, the product{item.ProductName} does not have enough stock.");
-                    model.CartItems = cart;
-                    model.TotalAmount = cart.Sum(i => i.LineTotal);
-                    return View(model);
+                    if (!productsDict.TryGetValue(item.ProductId, out var product) || !product.IsActive)
+                    {
+                        await transaction.RollbackAsync();
+                        ModelState.AddModelError("", $"Sorry, '{item.ProductName}' is no longer available.");
+                        model.CartItems = cart;
+                        model.TotalAmount = cart.Sum(i => i.LineTotal);
+                        return View(model);
+                    }
+
+                    if (item.Quantity <= 0 || product.StockQuantity < item.Quantity)
+                    {
+                        await transaction.RollbackAsync();
+                        ModelState.AddModelError("", $"Sorry, '{product.Name}' only has {product.StockQuantity} left in stock.");
+                        model.CartItems = cart;
+                        model.TotalAmount = cart.Sum(i => i.LineTotal);
+                        return View(model);
+                    }
+
+                    // Always calculate using fresh DB price, never trust session price
+                    decimal unitPrice = product.Price;
+                    decimal lineTotal = unitPrice * item.Quantity;
+                    calculatedTotal += lineTotal;
+
+                    // Decrease stock
+                    product.StockQuantity -= item.Quantity;
+                    _unitOfWork.productRepo.Update(product);
+
+                    orderItemsToAdd.Add(new Order_Item
+                    {
+                        ProductId = product.Id,
+                        UnitPrice = unitPrice,
+                        Quantity = item.Quantity,
+                        LineTotal = lineTotal
+                    });
                 }
-            }
-            // Step 2: Create the Order Header
-            Order newOrder = new Order
-            {
-                UserId = userId,
-                ShippingAddressId = model.SelectedAddressId,
-                // Generate a random 10-character unique order number (e.g. ORD-5A9F2B)
-                OrderNumber = "ORD-" + Guid.NewGuid().ToString("N").Substring(0, 6).ToUpper(),
-                Status = OrderStatus.Pending,
-                OrderDate = DateTime.Now,
-                TotalAmount = cart.Sum(c => c.LineTotal)
-            };
-            // Note: EF Core tracks this, but doesn't save to DB yet!
-            _unitOfWork.orderRepo.Add(newOrder);
 
-            // Step 3 & 4: Create OrderItems and Decrease Product Stock
-            foreach (var item in cart)
-            {
-                var product = _unitOfWork.productRepo.GetById(item.ProductId);
-                // 4. Decrease stock
-                product.StockQuantity -= item.Quantity;
-                _unitOfWork.productRepo.Update(product);
-                // 3. Create OrderItem
-                Order_Item orderItem = new Order_Item
+                var newOrder = new Order
                 {
-                    Order = newOrder, // EF Core links this automatically using navigation properties
-                    ProductId = item.ProductId,
-                    UnitPrice = item.Price,
-                    Quantity = item.Quantity,
-                    LineTotal = item.LineTotal,
+                    UserId = userId,
+                    ShippingAddressId = model.SelectedAddressId,
+                    OrderNumber = "ORD-" + Guid.NewGuid().ToString("N")[..6].ToUpper(),
+                    Status = OrderStatus.Pending,
+                    OrderDate = DateTime.UtcNow, // Always store UTC
+                    TotalAmount = calculatedTotal,
+                    Items = orderItemsToAdd
                 };
-                _unitOfWork.orderItemRepo.Add(orderItem);
-            }
-            // Step 5: Save changes inside ONE transaction!
-            // If any of the above fails, the DB remains completely untouched.
-            _unitOfWork.SaveTransact();
 
-            // ==========================================
-            // ATOMIC TRANSACTION LOGIC END
-            // ==========================================
-            // Clear the Cart after successful order
-            HttpContext.Session.Remove(CartSessionKey);
-            // Redirect to the customer's order history
-            return RedirectToAction("Index");
+                _unitOfWork.orderRepo.Add(newOrder);
+
+                await _unitOfWork.SaveTransactAsync();
+                await transaction.CommitAsync();
+
+                HttpContext.Session.Remove(CartSessionKey);
+                TempData["SuccessMessage"] = $"Order {newOrder.OrderNumber} placed successfully!";
+                return RedirectToAction(nameof(Index));
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Another user bought the last item at the exact same millisecond
+                await transaction.RollbackAsync();
+                ModelState.AddModelError("", "Stock levels changed while processing your order. Please review your cart and try again.");
+                model.CartItems = cart;
+                model.TotalAmount = cart.Sum(i => i.LineTotal);
+                return View(model);
+            }
+            catch (Exception)
+            {
+                await transaction.RollbackAsync();
+                ModelState.AddModelError("", "An unexpected error occurred while placing your order. Please try again.");
+                model.CartItems = cart;
+                model.TotalAmount = cart.Sum(i => i.LineTotal);
+                return View(model);
+            }
         }
 
         /**
@@ -170,31 +246,44 @@ namespace ECommerce_WebSite.Controllers
          */
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult Cancel(int id)
+        public async Task<IActionResult> Cancel(int id)
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var order = _unitOfWork.orderRepo.GetById(id);
-            // Security check: Order exists, belongs to the logged-in user, and is still Pending
-            if(order != null && order.UserId == userId && order.Status == OrderStatus.Pending)
-            {
-                // 1. Change the order status to Cancelled (Enum value 5)
-                order.Status = OrderStatus.Cancelled;
-                _unitOfWork.orderRepo.Update(order);
+            var order = await _unitOfWork.orderRepo.GetByIdAsync(id);
 
-                // 2. Restore the stock for each item in this order (using Eager Loading)
-                var orderItems = _unitOfWork.orderItemRepo.FindAll(oi => oi.OrderId == id, oi => oi.Product);
-                foreach (var item in orderItems)
+            // Security check: Order exists, belongs to the logged-in user, and is still Pending
+            if (order != null && order.UserId == userId && order.Status == OrderStatus.Pending)
+            {
+                await using var transaction = await _unitOfWork.BeginTransactionAsync();
+                try
                 {
-                    if (item.Product != null)
+                    order.Status = OrderStatus.Cancelled;
+                    _unitOfWork.orderRepo.Update(order);
+
+                    // Fetch items with tracked Product entities so stock restoration is saved properly
+                    var orderItems = await _unitOfWork.orderItemRepo.FindAllAsync(
+                        oi => oi.OrderId == id,
+                        asNoTracking: false,
+                        oi => oi.Product);
+
+                    foreach (var item in orderItems)
                     {
-                        // Add the quantity back to the inventory
-                        item.Product.StockQuantity += item.Quantity;
-                        _unitOfWork.productRepo.Update(item.Product);
+                        if (item.Product != null)
+                        {
+                            item.Product.StockQuantity += item.Quantity;
+                            _unitOfWork.productRepo.Update(item.Product);
+                        }
                     }
+
+                    await _unitOfWork.SaveTransactAsync();
+                    await transaction.CommitAsync();
+                    TempData["SuccessMessage"] = "Your order has been cancelled successfully.";
                 }
-                // 3. Save all changes in one atomic transaction
-                _unitOfWork.SaveTransact();
-                TempData["SuccessMessage"] = "Your order has been cancelled successfully.";
+                catch (DbUpdateConcurrencyException)
+                {
+                    await transaction.RollbackAsync();
+                    TempData["ErrorMessage"] = "Order status changed while cancelling. Please refresh and try again.";
+                }
             }
             else
             {
