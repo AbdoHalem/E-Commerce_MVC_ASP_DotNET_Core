@@ -6,14 +6,12 @@ using Entities.UnitOfWork;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
-//#define DEFAULT_LOCKOUT_TIME_SPAN 5
-
 namespace ECommerce_WebSite
 {
     public class Program
     {
         public static short DEFAULT_LOCKOUT_TIME_SPAN = 5;
-        public static void Main(string[] args)
+        public static async Task Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
 
@@ -75,15 +73,14 @@ namespace ECommerce_WebSite
             using (var scope = app.Services.CreateScope())
             {
                 var services = scope.ServiceProvider;
+                var logger = services.GetRequiredService<ILogger<Program>>();
                 try
                 {
-                    // Call our seeder method and wait for it to finish
-                    DbSeeder.SeedRolesAndAdminAsync(services).Wait();
+                    await DbSeeder.SeedRolesAndAdminAsync(services);
                 }
                 catch (Exception ex)
                 {
-                    // Log errors if needed
-                    Console.WriteLine("An error occurred while seeding the database: " + ex.Message);
+                    logger.LogError(ex, "An error occurred while seeding the database.");
                 }
             }
             #endregion
@@ -94,6 +91,7 @@ namespace ECommerce_WebSite
                 app.UseExceptionHandler("/Home/Error");
                 app.UseHsts();
             }
+            app.UseStatusCodePagesWithReExecute("/Home/Error", "?statusCode={0}");
 
             #region Security Headers Middleware
             app.Use(async (context, next) =>
@@ -150,7 +148,7 @@ namespace ECommerce_WebSite
                 name: "default",
                 pattern: "{controller=Catalog}/{action=Index}/{id?}");
 
-            app.Run();
+            await app.RunAsync();
         }
     }
 }
