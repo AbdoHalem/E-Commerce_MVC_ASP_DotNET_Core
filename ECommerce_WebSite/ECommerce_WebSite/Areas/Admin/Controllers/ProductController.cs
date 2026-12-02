@@ -25,11 +25,25 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
         /**
          * INDEX: List all products
          */
-        public async Task<IActionResult> Index()
+        public async Task<IActionResult> Index(int page = 1)
         {
-            var products = await _unitOfWork.productRepo.GetAllAsync();
+            const int pageSize = 10;
+            if (page < 1)
+                page = 1;
+            var productQuery = _unitOfWork.productRepo
+               .Query().OrderByDescending(p => p.Id);
+
+            int totalItems = await productQuery.CountAsync();
+            int totalPages = totalItems == 0 ? 1 : (int)Math.Ceiling(totalItems / (double)pageSize);
+
+
+            var products = await productQuery.Skip((page - 1) * pageSize)
+                .Take(pageSize).ToListAsync();
+
             // Pass categories to the view using ViewBag to display category names instead of IDs
             ViewBag.Categories = await _unitOfWork.categoryRepo.GetAllAsync();
+            ViewBag.CurrentPage = page;
+            ViewBag.TotalPages = totalPages;
             return View(products);
         }
 

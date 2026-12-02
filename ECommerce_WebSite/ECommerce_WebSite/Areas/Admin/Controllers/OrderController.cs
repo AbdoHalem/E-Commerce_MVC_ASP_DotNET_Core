@@ -21,14 +21,28 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
         /**
          * INDEX: List all orders in the system
          */
-        public async Task<IActionResult> Index()
+        public async Task<IActionResult> Index(int page = 1)
         {
+            const int pageSize = 10;
+            if (page < 1) 
+                page = 1;
+
             // Fetch all orders and order them by the most recent first
-            var allOrders = await _unitOfWork.orderRepo
+            var ordersQuery = _unitOfWork.orderRepo
                 .Query()
-                .OrderByDescending(o => o.OrderDate)
+                .OrderByDescending(o => o.OrderDate);
+
+            int totalItems = await ordersQuery.CountAsync();
+            int totalPages = totalItems == 0 ? 1 : (int)Math.Ceiling(totalItems / (double)pageSize);
+            if (page > totalPages) page = totalPages;
+
+            var allOrders = await ordersQuery
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
                 .ToListAsync();
 
+            ViewBag.CurrentPage = page;
+            ViewBag.TotalPages = totalPages;
             return View(allOrders);
         }
 
