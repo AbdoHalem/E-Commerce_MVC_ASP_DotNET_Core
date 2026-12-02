@@ -1,26 +1,17 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Linq.Expressions;
-using System.Text;
-using System.Threading.Tasks;
+﻿using System.Linq.Expressions;
 
 namespace Entities.Repos
 {
     public interface IEntityRepo<T> where T : class
     {
-        List<T> GetAll();  // Method to retrieve all records from the database
-        T GetById(int id);  // Method to retrieve records by their ID
+        // Deferred query execution with AsNoTracking for read-only filtering/paging in SQL
+        IQueryable<T> Query(Expression<Func<T, bool>>? filter = null, params Expression<Func<T, object>>[] includes);
+        // Asynchronous Data Access Methods
+        Task<List<T>> GetAllAsync(bool asNoTracking = true);
+        Task<T?> GetByIdAsync(int id);
+        Task<List<T>> FindAllAsync(Expression<Func<T, bool>> cond, bool asNoTracking = true, params Expression<Func<T, object>>[] includes);
+        Task DeleteAsync(int id);
         void Add(T entity);  // Method to add a new record to the database
         void Update(T entity);  // Method to update an existing record's information in the database
-        void Delete(int id);  // Method to delete a record from the database by its ID
-        /// <summary>
-        /// Method to find records based on a specified condition (using a lambda expression)
-        /// We used includes params to enable eager looading to prevent (N+1) problem of lazy loading
-        /// </summary>
-        /// <param name="cond"></param>
-        /// <param name="includes"></param>
-        /// <returns>A list of the T objects</returns>
-        List<T> FindAll(Expression<Func<T, bool>> cond, params Expression<Func<T, object>>[] includes);  
     }
 }
