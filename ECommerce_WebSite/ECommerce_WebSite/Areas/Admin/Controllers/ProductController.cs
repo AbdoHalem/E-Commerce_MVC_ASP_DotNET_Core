@@ -4,30 +4,32 @@ using Entities.Models;
 using Entities.UnitOfWork;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace ECommerce_WebSite.Areas.Admin.Controllers
 {
     [Area("Admin")]
-    [Authorize(Roles = "Admin")] // Ensure only Admins can manage products
+    [Authorize(Roles = "Admin")]
     public class ProductController : Controller
     {
-        readonly IUnitOfWork _unitOfWork;
-        readonly IWebHostEnvironment _webHostEnvironment;
+        private readonly IUnitOfWork _unitOfWork;
+        private readonly IWebHostEnvironment _webHostEnvironment;
 
         public ProductController(IUnitOfWork unitOfWork, IWebHostEnvironment webHostEnvironment)
         {
             _unitOfWork = unitOfWork;
             _webHostEnvironment = webHostEnvironment;
         }
+
         // ===================== Actions =====================
         /**
          * INDEX: List all products
          */
-        public IActionResult Index()
+        public async Task<IActionResult> Index()
         {
-            var products = _unitOfWork.productRepo.GetAll().ToList();
+            var products = await _unitOfWork.productRepo.GetAllAsync();
             // Pass categories to the view using ViewBag to display category names instead of IDs
-            ViewBag.Categories = _unitOfWork.categoryRepo.GetAll().ToList();
+            ViewBag.Categories = await _unitOfWork.categoryRepo.GetAllAsync();
             return View(products);
         }
 
@@ -35,9 +37,9 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
          * CREATE: Show form & Save new product
          */
         [HttpGet]
-        public IActionResult Create()
+        public async Task<IActionResult> Create()
         {
-            ViewBag.CategoriesList = _unitOfWork.categoryRepo.GetAll().ToList();
+            ViewBag.CategoriesList = await _unitOfWork.categoryRepo.GetAllAsync();
             return View();
         }
 
@@ -57,7 +59,7 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
                     if (!ok)
                     {
                         ModelState.AddModelError(nameof(model.ImageFile), error!);
-                        ViewBag.CategoriesList = _unitOfWork.categoryRepo.GetAll().ToList();
+                        ViewBag.CategoriesList = await _unitOfWork.categoryRepo.GetAllAsync();
                         return View(model);
                     }
 
@@ -92,13 +94,13 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
 
                 // 3. Save to database
                 _unitOfWork.productRepo.Add(newProduct);
-                _unitOfWork.SaveTransact();
+                await _unitOfWork.SaveTransactAsync();
 
                 TempData["SuccessMessage"] = "Product created successfully!";
                 return RedirectToAction(nameof(Index));
             }
 
-            ViewBag.CategoriesList = _unitOfWork.categoryRepo.GetAll().ToList();
+            ViewBag.CategoriesList = await _unitOfWork.categoryRepo.GetAllAsync();
             return View(model);
         }
 
@@ -106,9 +108,9 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
          * EDIT: Show form & Update product
          */
         [HttpGet]
-        public IActionResult Edit(int id)
+        public async Task<IActionResult> Edit(int id)
         {
-            var product = _unitOfWork.productRepo.GetById(id);
+            var product = await _unitOfWork.productRepo.GetByIdAsync(id);
             if (product == null)
                 return NotFound();
 
@@ -124,7 +126,7 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
                 CategoryId = product.CategoryId,
                 ImageUrl = product.ImageUrl // Pass the existing image path to display it
             };
-            ViewBag.CategoriesList = _unitOfWork.categoryRepo.GetAll().ToList();
+            ViewBag.CategoriesList = await _unitOfWork.categoryRepo.GetAllAsync();
             return View(model);
         }
 
@@ -135,8 +137,8 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
         {
             if(ModelState.IsValid)
             {
-                var product = _unitOfWork.productRepo.GetById(model.Id);
-                if(product == null)
+                var product = await _unitOfWork.productRepo.GetByIdAsync(model.Id);
+                if (product == null)
                     return NotFound();
 
                 // 1. Validate new image FIRST before deleting the old one
@@ -146,7 +148,7 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
                     if (!ok)
                     {
                         ModelState.AddModelError(nameof(model.ImageFile), error!);
-                        ViewBag.CategoriesList = _unitOfWork.categoryRepo.GetAll().ToList();
+                        ViewBag.CategoriesList = await _unitOfWork.categoryRepo.GetAllAsync();
                         return View(model);
                     }
                     // Delete old image only after new image passed validation
@@ -184,13 +186,13 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
 
                 // 3. Save changes
                 _unitOfWork.productRepo.Update(product);
-                _unitOfWork.SaveTransact();
+                await _unitOfWork.SaveTransactAsync();
 
                 TempData["SuccessMessage"] = "Product updated successfully!";
                 return RedirectToAction(nameof(Index));
             }
 
-            ViewBag.CategoriesList = _unitOfWork.categoryRepo.GetAll().ToList();
+            ViewBag.CategoriesList = await _unitOfWork.categoryRepo.GetAllAsync();
             return View(model);
         }
 
@@ -199,13 +201,16 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
          */
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult Delete(int id)
+        public async Task<IActionResult> Delete(int id)
         {
-            var product = _unitOfWork.productRepo.GetById(id);
+            var product = await _unitOfWork.productRepo.GetByIdAsync(id);
             if (product != null)
             {
                 // Check if product is in any orders before deleting (Business Rule)
-                bool hasOrders = _unitOfWork.orderItemRepo.FindAll(oi => oi.ProductId == id).Any();
+                bool hasOrders = await _unitOfWork.orderItemRepo
+                    .Query(oi => oi.ProductId == id)
+                    .AnyAsync();
+
                 if (hasOrders)
                 {
                     TempData["ErrorMessage"] = "Cannot delete this product because it has been ordered by customers. You can mark it as 'Inactive' instead.";
@@ -221,8 +226,8 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
                     }
                 }
                 // Delete from DB
-                _unitOfWork.productRepo.Delete(id);
-                _unitOfWork.SaveTransact();
+                await _unitOfWork.productRepo.DeleteAsync(id);
+                await _unitOfWork.SaveTransactAsync();
                 TempData["SuccessMessage"] = "Product deleted successfully!";
             }
             return RedirectToAction(nameof(Index));

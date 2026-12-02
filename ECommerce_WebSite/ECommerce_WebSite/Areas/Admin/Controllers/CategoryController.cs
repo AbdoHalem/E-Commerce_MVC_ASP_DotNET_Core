@@ -1,30 +1,29 @@
 ﻿using ECommerce_WebSite.Areas.Admin.ViewModels;
 using Entities.Models;
 using Entities.UnitOfWork;
-using Humanizer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace ECommerce_WebSite.Areas.Admin.Controllers
 {
-    // MUST specify the Area name
     [Area("Admin")]
-    // Secure this controller so only users with the 'Admin' role can access it
     [Authorize(Roles = "Admin")]
     public class CategoryController : Controller
     {
-        readonly IUnitOfWork _unitOfWork;
+        private readonly IUnitOfWork _unitOfWork;
         public CategoryController(IUnitOfWork unitOfWork)
         {
             _unitOfWork = unitOfWork;
         }
+
         // ============================ Actions ============================
         /**
          * INDEX: List all categories
          */
-        public IActionResult Index()
+        public async Task<IActionResult> Index()
         {
-            var categories = _unitOfWork.categoryRepo.GetAll().ToList();
+            var categories = await _unitOfWork.categoryRepo.GetAllAsync();
             return View(categories);
         }
 
@@ -32,31 +31,31 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
          * CREATE: Show form & Save new category
          */
         [HttpGet]
-        public IActionResult Create()
+        public async Task<IActionResult> Create()
         {
             // Pass all categories to the view in case we want to select a Parent Category
-            ViewBag.CategoriesList = _unitOfWork.categoryRepo.GetAll().ToList();
+            ViewBag.CategoriesList = await _unitOfWork.categoryRepo.GetAllAsync();
             return View();
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult Create(CategoryVM model)
+        public async Task<IActionResult> Create(CategoryVM model)
         {
             if(ModelState.IsValid)
             {
                 // Map ViewModel to Entity
                 var newCategory = new Category
                 {
-                    Name = model.Name,
+                    Name = model.Name!,
                     ParentCategoryId = model.ParentCategoryId
                 };
                 _unitOfWork.categoryRepo.Add(newCategory);
-                _unitOfWork.SaveTransact();
+                await _unitOfWork.SaveTransactAsync();
                 TempData["SuccessMessage"] = "Category created successfully!";
                 return RedirectToAction(nameof(Index));
             }
-            ViewBag.CategoriesList = _unitOfWork.categoryRepo.GetAll().ToList();
+            ViewBag.CategoriesList = await _unitOfWork.categoryRepo.GetAllAsync();
             return View(model);
         }
 
@@ -64,9 +63,9 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
          * EDIT: Show form & Update category
          */
         [HttpGet]
-        public IActionResult Edit(int id)
+        public async Task<IActionResult> Edit(int id)
         {
-            var category = _unitOfWork.categoryRepo.GetById(id);
+            var category = await _unitOfWork.categoryRepo.GetByIdAsync(id);
             if (category == null)
                 return NotFound();
 
@@ -77,30 +76,30 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
                 ParentCategoryId = category.ParentCategoryId
             };
             // Pass other categories for the parent dropdown, excluding the current one
-            ViewBag.CategoriesList = _unitOfWork.categoryRepo.FindAll(c => c.Id != id).ToList();
+            ViewBag.CategoriesList = await _unitOfWork.categoryRepo.FindAllAsync(c => c.Id != id);
             return View(model);
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult Edit(CategoryVM model)
+        public async Task<IActionResult> Edit(CategoryVM model)
         {
             if (ModelState.IsValid)
             {
-                var category = _unitOfWork.categoryRepo.GetById(model.Id);
+                var category = await _unitOfWork.categoryRepo.GetByIdAsync(model.Id);
                 if (category == null)
                     return NotFound();
 
-                category.Name = model.Name;
+                category.Name = model.Name!;
                 category.ParentCategoryId = model.ParentCategoryId;
 
                 _unitOfWork.categoryRepo.Update(category);
-                _unitOfWork.SaveTransact();
+                await _unitOfWork.SaveTransactAsync();
 
                 TempData["SuccessMessage"] = "Category updated successfully!";
                 return RedirectToAction(nameof(Index));
             }
-            ViewBag.CategoriesList = _unitOfWork.categoryRepo.FindAll(c => c.Id != model.Id).ToList();
+            ViewBag.CategoriesList = await _unitOfWork.categoryRepo.FindAllAsync(c => c.Id != model.Id);
             return View(model);
         }
 
@@ -109,17 +108,20 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
          */
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult Delete(int id)
+        public async Task<IActionResult> Delete(int id)
         {
             // Check if there are any products linked to this category before deleting
-            var hasProducts = _unitOfWork.productRepo.FindAll(p => p.CategoryId == id).Any();
+            bool hasProducts = await _unitOfWork.productRepo
+                .Query(p => p.CategoryId == id)
+                .AnyAsync(); 
+
             if (hasProducts)
             {
                 TempData["ErrorMessage"] = "Cannot delete this category because it contains products. Delete the products first.";
                 return RedirectToAction(nameof(Index));
             }
-            _unitOfWork.categoryRepo.Delete(id);
-            _unitOfWork.SaveTransact();
+            await _unitOfWork.categoryRepo.DeleteAsync(id);
+            await _unitOfWork.SaveTransactAsync();
             TempData["SuccessMessage"] = "Category deleted successfully!";
             return RedirectToAction(nameof(Index));
         }
