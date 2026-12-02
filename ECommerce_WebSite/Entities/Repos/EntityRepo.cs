@@ -1,57 +1,77 @@
 ﻿using Entities.Data;
 using Microsoft.EntityFrameworkCore;
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Linq.Expressions;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace Entities.Repos
 {
     public class EntityRepo<T> : IEntityRepo<T> where T : class
     {
-        ECommContext _context;
-        DbSet<T> _set;
+        private readonly ECommContext _context;
+        private readonly DbSet<T> _set;
 
         public EntityRepo(ECommContext context)
         {
             _context = context;
-            _set = _context.Set<T>(); // Get the DbSet of the used class (e.g. App_User, Order)
+            _set = _context.Set<T>();
         }
 
-        public void Add(T entity)
+        public IQueryable<T> Query(Expression<Func<T, bool>>? filter = null, params Expression<Func<T, object>>[] includes)
         {
-            _set.Add(entity);
-        }
+            IQueryable<T> query = _set.AsNoTracking();
 
-        public void Delete(int id)
-        {
-            _set.Remove(GetById(id));
-        }
+            if (filter != null)
+                query = query.Where(filter);
 
-        public List<T> FindAll(Expression<Func<T, bool>> cond, params Expression<Func<T, object>>[] includes)
-        {
-            IQueryable<T> query = _set.Where(cond);
-            // Add includes to the query to enable eager loading
-            if(includes != null)
+            if (includes != null)
             {
-                foreach(var include in includes)
+                foreach (var include in includes)
                 {
                     query = query.Include(include);
                 }
             }
-            return query.ToList();
+
+            return query;
         }
 
-        public List<T> GetAll()
+        public async Task<List<T>> GetAllAsync(bool asNoTracking = true)
         {
-            return _set.ToList();
+            IQueryable<T> query = asNoTracking ? _set.AsNoTracking() : _set;
+            return await query.ToListAsync();
         }
 
-        public T GetById(int id)
+        public async Task<T?> GetByIdAsync(int id)
         {
-            return _set.Find(id)!;
+            return await _set.FindAsync(id);
+        }
+
+        public async Task<List<T>> FindAllAsync(Expression<Func<T, bool>> cond, bool asNoTracking = true, params Expression<Func<T, object>>[] includes)
+        {
+            IQueryable<T> query = asNoTracking ? _set.AsNoTracking() : _set;
+            query = query.Where(cond);
+
+            if (includes != null)
+            {
+                foreach (var include in includes)
+                {
+                    query = query.Include(include);
+                }
+            }
+
+            return await query.ToListAsync();
+        }
+
+        public async Task DeleteAsync(int id)
+        {
+            var entity = await GetByIdAsync(id);
+            if (entity != null)
+            {
+                _set.Remove(entity);
+            }
+        }
+        
+        public void Add(T entity)
+        {
+            _set.Add(entity);
         }
 
         public void Update(T entity)
