@@ -58,7 +58,7 @@
                 </div>
 
                 <div class="col-md-4">
-                    <select name="sort" class="form-select box-shadow h-100 fw-bold text-secondary" onchange="this.form.submit()">
+                    <select name="sort" class="form-select box-shadow h-100 fw-bold text-secondary" id="sortSelect">
                         <option value="" selected="@(string.IsNullOrEmpty(Model.CurrentSort) ? "selected" : null)">Sort by: Newest First</option>
                         <option value="price_asc" selected="@(Model.CurrentSort == "price_asc" ? "selected" : null)">Price: Low to High</option>
                         <option value="price_desc" selected="@(Model.CurrentSort == "price_desc" ? "selected" : null)">Price: High to Low</option>
