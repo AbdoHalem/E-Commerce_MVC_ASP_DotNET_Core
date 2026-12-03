@@ -3,3 +3,7 @@
 ################################################################################
 
 /ECommerce_WebSite/ECommerce_WebSite/appsettings.Development.json
+
+# Ignore local uploaded product images (hosted on Cloudinary CDN)
+**/wwwroot/images/products/*
+!**/wwwroot/images/products/default.png
