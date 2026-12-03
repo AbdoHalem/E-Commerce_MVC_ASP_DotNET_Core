@@ -1,0 +1,11 @@
+{
+  "version": "3.0",
+  "defaultProvider": "cdnjs",
+  "libraries": [
+    {
+      "provider": "cdnjs",
+      "library": "jquery-validate@1.22.1",
+      "destination": "wwwroot/lib/jquery-validate/"
+    }
+  ]
+}
