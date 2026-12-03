@@ -1,5 +1,6 @@
 ﻿using ECommerce_WebSite.Areas.Admin.ViewModels;
 using ECommerce_WebSite.Extensions;
+using ECommerce_WebSite.Services;
 using Entities.Models;
 using Entities.UnitOfWork;
 using Microsoft.AspNetCore.Authorization;
@@ -13,12 +14,12 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
     public class ProductController : Controller
     {
         private readonly IUnitOfWork _unitOfWork;
-        private readonly IWebHostEnvironment _webHostEnvironment;
+        private readonly IImageStorageService _imageStorage;
 
-        public ProductController(IUnitOfWork unitOfWork, IWebHostEnvironment webHostEnvironment)
+        public ProductController(IUnitOfWork unitOfWork, IImageStorageService imageStorage)
         {
             _unitOfWork = unitOfWork;
-            _webHostEnvironment = webHostEnvironment;
+            _imageStorage = imageStorage;
         }
 
         // ===================== Actions =====================
@@ -30,12 +31,14 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
             const int pageSize = 10;
             if (page < 1)
                 page = 1;
+
             var productQuery = _unitOfWork.productRepo
                .Query().OrderByDescending(p => p.Id);
 
             int totalItems = await productQuery.CountAsync();
             int totalPages = totalItems == 0 ? 1 : (int)Math.Ceiling(totalItems / (double)pageSize);
-
+            if (page > totalPages)
+                page = totalPages;
 
             var products = await productQuery.Skip((page - 1) * pageSize)
                 .Take(pageSize).ToListAsync();
@@ -77,22 +80,10 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
                         return View(model);
                     }
 
-                    string uploadsFolder = Path.Combine(_webHostEnvironment.WebRootPath, "images", "products");
-                    Directory.CreateDirectory(uploadsFolder);
-
-                    // Use strictly a GUID + validated extension (never trust user's FileName)
-                    string safeFileName = $"{Guid.NewGuid():N}{ext}";
-                    string filePath = Path.Combine(uploadsFolder, safeFileName);
-
-                    await using (var fileStream = new FileStream(filePath, FileMode.Create))
-                    {
-                        await model.ImageFile.CopyToAsync(fileStream);
-                    }
-
-                    imageUrl = "/images/products/" + safeFileName;
+                    // 2. Upload securely to Cloudinary 'products' folder
+                    imageUrl = await _imageStorage.UploadProductImageAsync(model.ImageFile, model.Name);
                 }
 
-                // 2. Map ViewModel to Entity
                 var newProduct = new Product
                 {
                     Name = model.Name,
@@ -165,30 +156,12 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
                         ViewBag.CategoriesList = await _unitOfWork.categoryRepo.GetAllAsync();
                         return View(model);
                     }
-                    // Delete old image only after new image passed validation
-                    if (!string.IsNullOrEmpty(product.ImageUrl) && product.ImageUrl != "/images/products/default.png")
-                    {
-                        string oldImagePath = Path.Combine(_webHostEnvironment.WebRootPath, product.ImageUrl.TrimStart('/'));
-                        if (System.IO.File.Exists(oldImagePath))
-                        {
-                            System.IO.File.Delete(oldImagePath);
-                        }
-                    }
-
-                    // Save the new image
-                    string uploadsFolder = Path.Combine(_webHostEnvironment.WebRootPath, "images", "products");
-                    Directory.CreateDirectory(uploadsFolder);
-
-                    string safeFileName = $"{Guid.NewGuid():N}{ext}";
-                    string filePath = Path.Combine(uploadsFolder, safeFileName);
-                    await using (var fileStream = new FileStream(filePath, FileMode.Create))
-                    {
-                        model.ImageFile.CopyTo(fileStream);
-                    }
-
-                    // Update the entity with the new image path
-                    product.ImageUrl = "/images/products/" + safeFileName;
+                    // 2. Upload new image to Cloudinary, then delete old image
+                    string newImageUrl = await _imageStorage.UploadProductImageAsync(model.ImageFile, model.Name);
+                    await _imageStorage.DeleteImageAsync(product.ImageUrl);
+                    product.ImageUrl = newImageUrl;
                 }
+
                 // 2. Update other properties
                 product.Name = model.Name;
                 product.SKU = model.SKU;
@@ -230,15 +203,10 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
                     TempData["ErrorMessage"] = "Cannot delete this product because it has been ordered by customers. You can mark it as 'Inactive' instead.";
                     return RedirectToAction(nameof(Index));
                 }
-                // Delete the image file from the server
-                if (!string.IsNullOrEmpty(product.ImageUrl) && product.ImageUrl != "/images/products/default.png")
-                {
-                    string imagePath = Path.Combine(_webHostEnvironment.WebRootPath, product.ImageUrl.TrimStart('/'));
-                    if (System.IO.File.Exists(imagePath))
-                    {
-                        System.IO.File.Delete(imagePath);
-                    }
-                }
+
+                // Delete image from Cloudinary CDN
+                await _imageStorage.DeleteImageAsync(product.ImageUrl);
+
                 // Delete from DB
                 await _unitOfWork.productRepo.DeleteAsync(id);
                 await _unitOfWork.SaveTransactAsync();

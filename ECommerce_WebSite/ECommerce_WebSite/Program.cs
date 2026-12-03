@@ -64,6 +64,11 @@ namespace ECommerce_WebSite
             {
                 options.MaxAge = TimeSpan.FromDays(365);
             });
+
+            // Cloudinary Services
+            builder.Services.Configure<ECommerce_WebSite.Services.CloudinarySettings>(
+                builder.Configuration.GetSection("CloudinarySettings"));
+            builder.Services.AddScoped<ECommerce_WebSite.Services.IImageStorageService, ECommerce_WebSite.Services.CloudinaryImageStorageService>();
             #endregion
 
             var app = builder.Build();
@@ -85,13 +90,14 @@ namespace ECommerce_WebSite
             }
             #endregion
 
-            // Configure the HTTP request pipeline.
+            #region Configure the HTTP request pipeline.
             if (!app.Environment.IsDevelopment())
             {
                 app.UseExceptionHandler("/Home/Error");
                 app.UseHsts();
             }
             app.UseStatusCodePagesWithReExecute("/Home/Error", "?statusCode={0}");
+            #endregion
 
             #region Security Headers Middleware
             app.Use(async (context, next) =>
@@ -130,6 +136,7 @@ namespace ECommerce_WebSite
             app.UseRequestLocalization(localizationOptions);
             #endregion
 
+            #region Middlewares
             app.UseHttpsRedirection();
             app.UseStaticFiles();
 
@@ -137,6 +144,7 @@ namespace ECommerce_WebSite
             app.UseSession();   // Enable Session cookies
             app.UseAuthentication();
             app.UseAuthorization();
+            #endregion
 
             // 1. Map the Area route FIRST
             app.MapControllerRoute(
