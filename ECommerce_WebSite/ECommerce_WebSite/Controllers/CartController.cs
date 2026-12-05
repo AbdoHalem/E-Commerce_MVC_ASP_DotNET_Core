@@ -1,6 +1,5 @@
 ﻿using ECommerce_WebSite.Extensions;
 using ECommerce_WebSite.Models.ViewModels;
-using Entities.Models;
 using Entities.UnitOfWork;
 using Microsoft.AspNetCore.Mvc;
 
@@ -16,10 +15,11 @@ namespace ECommerce_WebSite.Controllers
             _unitOfWork = unitOfWork;
         }
         // =================== Actions ===================
-        /**
-         * GET: /Cart/Index
-         * Displays the cart contents and totals.
-         */
+        /// <summary>
+        /// GET: /Cart/Index
+        /// Displays the cart contents and totals.
+        /// </summary>
+        /// <returns></returns>
         public IActionResult Index()
         {
             // Retrieve cart from session, or create a new empty one if it doesn't exist
@@ -32,10 +32,13 @@ namespace ECommerce_WebSite.Controllers
             return View(viewModel);
         }
 
-        /**
-         * POST: /Cart/Add
-         * Adds a product to the session cart.
-         */
+        /// <summary>
+        /// POST: /Cart/Add
+        /// Adds a product to the session cart.
+        /// </summary>
+        /// <param name="productId"></param>
+        /// <param name="quantity"></param>
+        /// <returns></returns>
         [HttpPost]
         public async Task<IActionResult> Add(int productId, int quantity = 1)
         {
@@ -91,10 +94,13 @@ namespace ECommerce_WebSite.Controllers
             return RedirectToAction("Index");
         }
 
-        /**
-         * POST: /Cart/Update
-         * Updates the quantity of a specific item in the cart.
-         */
+        /// <summary>
+        /// POST: /Cart/Update.
+        /// Updates the quantity of a specific item in the cart.
+        /// </summary>
+        /// <param name="productId"></param>
+        /// <param name="quantity"></param>
+        /// <returns></returns>
         [HttpPost]
         public async Task<IActionResult> Update(int productId, int quantity)
         {
@@ -114,15 +120,21 @@ namespace ECommerce_WebSite.Controllers
                         item.Quantity = quantity;
                         HttpContext.Session.SetJson(CartSessionKey, cart);
                     }
+                    else if (product != null)
+                    {
+                        TempData["Error"] = $"Sorry, only {product.StockQuantity} items available in stock.";
+                    }
                 }
             }
             return RedirectToAction("Index");
         }
 
-        /**
-         * POST: /Cart/Remove
-         * Removes a specific item from the cart.
-         */
+        /// <summary>
+        /// POST: /Cart/Remove
+        /// Removes a specific item from the cart.
+        /// </summary>
+        /// <param name="productId"></param>
+        /// <returns></returns>
         [HttpPost]
         public IActionResult Remove(int productId)
         {

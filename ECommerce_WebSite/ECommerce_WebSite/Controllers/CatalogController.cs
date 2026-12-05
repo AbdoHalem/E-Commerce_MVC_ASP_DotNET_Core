@@ -16,10 +16,15 @@ namespace ECommerce_WebSite.Controllers
             _unitOfWork = unitOfWork;
         }
 
-        /**
-         * GET: /Catalog/Index
-         * Browses products, filters by category, searches, and paginates directly in SQL.
-         */
+        /// <summary>
+        /// GET: /Catalog/Index
+        /// Browses products, filters by category, searches, and paginates directly in SQL.
+        /// </summary>
+        /// <param name="categoryId"></param>
+        /// <param name="q"></param>
+        /// <param name="sort"></param>
+        /// <param name="page"></param>
+        /// <returns></returns>
         public async Task<IActionResult> Index(int? categoryId, string? q, string? sort, int page = 1)
         {
             /**
@@ -72,8 +77,8 @@ namespace ECommerce_WebSite.Controllers
             {
                 Products = pagedProducts,
                 CurrentCategoryId = categoryId,
-                SearchQuery = q,
-                CurrentSort = sort,
+                SearchQuery = q ?? string.Empty,
+                CurrentSort = sort ?? string.Empty,
                 CurrentPage = page,
                 TotalPages = totalPages,
                 Categories = categories
@@ -81,9 +86,11 @@ namespace ECommerce_WebSite.Controllers
             return View(viewModel);
         }
 
-        /**
-         * GET: /Catalog/Details/5
-         */
+        /// <summary>
+        /// GET: /Catalog/Details/5 shows the details of a product in the catalog.
+        /// </summary>
+        /// <param name="id"></param>
+        /// <returns></returns>
         public async Task<IActionResult> Details(int id)
         {
             // Fetch the product by ID
