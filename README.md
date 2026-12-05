@@ -95,7 +95,7 @@ E-Commerce_MVC_ASP_DOTNET_Core/
 │
 └── README.md
 
----
+```
 
 ## Technologies Used
 
