@@ -2,13 +2,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Templates.BlazorIdentity.Pages.Manage;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Security.Principal;
-using System.Text;
-using System.Threading.Tasks;
+using Microsoft.Data.Sqlite;
 
 namespace Entities.Data
 {
@@ -70,6 +64,12 @@ namespace Entities.Data
                 p.HasIndex(i => i.SKU).IsUnique(true);
                 // Configure decimal precision
                 p.Property(p => p.Price).HasColumnType("decimal(10,2)");
+
+                // Emulate SQL Server auto-generated RowVersion when running on SQLite in tests
+                if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
+                {
+                    p.Property(i => i.RowVersion).HasDefaultValueSql("randomblob(8)");
+                }
             });
             builder.Entity<Category>(c =>
             {

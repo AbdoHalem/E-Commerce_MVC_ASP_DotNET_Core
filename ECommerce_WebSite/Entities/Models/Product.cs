@@ -12,7 +12,7 @@ namespace Entities.Models
         [ForeignKey(nameof(Category))]
         public int CategoryId { get; set; } // FK
         public required String Name { get; set; }    // Product name
-        public String SKU { get; set; }     // UK
+        public String SKU { get; set; } = string.Empty;    // UK
         public Decimal Price { get; set; }
         public int StockQuantity { get; set; }
         public bool IsActive { get; set; }
@@ -23,6 +23,6 @@ namespace Entities.Models
         public string Description { get; set; } = string.Empty;
         // Navigation Properties
         public virtual ICollection<Order_Item> Items { get; set; } = new HashSet<Order_Item>();
-        public virtual Category Category { get; set; }
+        public virtual Category Category { get; set; } = null!;
     }
 }
