@@ -59,3 +59,5 @@ ECommerce_WebSite/Properties/PublishProfiles/
 .vs/
 
 .vs/
+ECommerce_WebSite/wwwroot/images/products/* 
+!ECommerce_WebSite/wwwroot/images/products/default.png 

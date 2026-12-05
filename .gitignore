@@ -1,9 +1,5 @@
-﻿################################################################################
-# This .gitignore file was automatically created by Microsoft(R) Visual Studio.
-################################################################################
-
-/ECommerce_WebSite/ECommerce_WebSite/appsettings.Development.json
-
-# Ignore local uploaded product images (hosted on Cloudinary CDN)
-**/wwwroot/images/products/*
-!**/wwwroot/images/products/default.png
+.vs/
+*.suo
+*.user
+DS._Store
+Thumbs.db
