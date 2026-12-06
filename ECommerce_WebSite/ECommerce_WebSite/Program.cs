@@ -5,6 +5,7 @@ using Entities.Repos;
 using Entities.UnitOfWork;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using System.Threading.RateLimiting;
 
 namespace ECommerce_WebSite
 {
@@ -19,6 +20,7 @@ namespace ECommerce_WebSite
             builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 
             #region Add services to the DI container.
+
             // Add global anti-forgery token validation for all state-changing requests (POST, PUT, DELETE)
             builder.Services.AddControllersWithViews(options =>
             {
@@ -63,6 +65,61 @@ namespace ECommerce_WebSite
             builder.Services.AddHsts(options =>
             {
                 options.MaxAge = TimeSpan.FromDays(365);
+            });
+
+            // Rate Limiting Policies
+            builder.Services.AddRateLimiter(options =>
+            {
+                options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+                static string Ip(HttpContext c) => c.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+                // Safety net for every endpoint (120 requests/min sliding window)
+                options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+                    RateLimitPartition.GetSlidingWindowLimiter(Ip(ctx), _ => new SlidingWindowRateLimiterOptions
+                    {
+                        PermitLimit = 120,
+                        Window = TimeSpan.FromMinutes(1),
+                        SegmentsPerWindow = 6,
+                        QueueLimit = 0
+                    }));
+
+                // Login / register: credential stuffing and account spam protection
+                options.AddPolicy("auth", ctx => RateLimitPartition.GetFixedWindowLimiter(Ip(ctx),
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 10,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    }));
+
+                // Cart modifications protection
+                options.AddPolicy("cart", ctx => RateLimitPartition.GetFixedWindowLimiter(Ip(ctx),
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 30,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    }));
+
+                // Checkout: per authenticated user, falling back to IP
+                options.AddPolicy("checkout", ctx => RateLimitPartition.GetFixedWindowLimiter(
+                    ctx.User.Identity?.Name ?? Ip(ctx),
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 5,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    }));
+
+                options.OnRejected = async (ctx, ct) =>
+                {
+                    if (ctx.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retry))
+                    {
+                        ctx.HttpContext.Response.Headers.RetryAfter = ((int)retry.TotalSeconds).ToString();
+                    }
+                    await ctx.HttpContext.Response.WriteAsync("Too many requests. Please wait a minute and try again.", ct);
+                };
             });
 
             // Cloudinary Services
@@ -112,7 +169,6 @@ namespace ECommerce_WebSite
                     ? "'self' ws: wss: http://localhost:*"
                     : "'self'";
 
-                //headers["Content-Security-Policy-Report-Only"] =
                 headers["Content-Security-Policy"] =
                     "default-src 'self'; " +
                     "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; " +
@@ -141,6 +197,7 @@ namespace ECommerce_WebSite
             app.UseStaticFiles();
 
             app.UseRouting();
+            app.UseRateLimiter(); // Must be after UseRouting() to evaluate [EnableRateLimiting] attributes
             app.UseSession();   // Enable Session cookies
             app.UseAuthentication();
             app.UseAuthorization();

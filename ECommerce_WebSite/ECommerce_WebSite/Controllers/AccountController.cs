@@ -2,6 +2,7 @@
 using Entities.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ECommerce_WebSite.Controllers
 {
@@ -18,6 +19,7 @@ namespace ECommerce_WebSite.Controllers
         }
         // ========================= Actions =========================
         #region REGISTER
+
         [HttpGet]
         public IActionResult Register()
         {
@@ -26,6 +28,7 @@ namespace ECommerce_WebSite.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting("auth")]
         public async Task<IActionResult> RegisterAsync(RegisterVM model)
         {
             if(ModelState.IsValid)
@@ -71,6 +74,7 @@ namespace ECommerce_WebSite.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting("auth")]
         public async Task<IActionResult> LoginAsync(LoginVM model, string? returnUrl = null)
         {
             ViewData["returnUrl"] = returnUrl;

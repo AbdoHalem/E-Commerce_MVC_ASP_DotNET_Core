@@ -4,9 +4,9 @@ using Entities.Models;
 using Entities.UnitOfWork;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ECommerce_WebSite.Controllers
 {
@@ -122,6 +122,7 @@ namespace ECommerce_WebSite.Controllers
          */
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [EnableRateLimiting("checkout")]
         public async Task<IActionResult> Checkout(CheckoutVM model)
         {
             var cart = HttpContext.Session.GetJson<List<CartItemVM>>(CartSessionKey);

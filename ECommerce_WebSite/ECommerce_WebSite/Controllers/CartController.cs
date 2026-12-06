@@ -2,6 +2,7 @@
 using ECommerce_WebSite.Models.ViewModels;
 using Entities.UnitOfWork;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ECommerce_WebSite.Controllers
 {
@@ -40,6 +41,7 @@ namespace ECommerce_WebSite.Controllers
         /// <param name="quantity"></param>
         /// <returns></returns>
         [HttpPost]
+        [EnableRateLimiting("cart")]
         public async Task<IActionResult> Add(int productId, int quantity = 1)
         {
             if (quantity < 1)
@@ -102,6 +104,7 @@ namespace ECommerce_WebSite.Controllers
         /// <param name="quantity"></param>
         /// <returns></returns>
         [HttpPost]
+        [EnableRateLimiting("cart")]
         public async Task<IActionResult> Update(int productId, int quantity)
         {
             if (quantity < 1)
@@ -136,6 +139,7 @@ namespace ECommerce_WebSite.Controllers
         /// <param name="productId"></param>
         /// <returns></returns>
         [HttpPost]
+        [EnableRateLimiting("cart")]
         public IActionResult Remove(int productId)
         {
             var cart = HttpContext.Session.GetJson<List<CartItemVM>>(CartSessionKey);
