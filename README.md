@@ -5,6 +5,11 @@
 **Live Demo:** [https://halemstore.runasp.net/](https://halemstore.runasp.net/)
 **Repository:** [https://github.com/AbdoHalem/E-Commerce_MVC_ASP_DOTNET_Core](https://github.com/AbdoHalem/E-Commerce_MVC_ASP_DOTNET_Core)
 
+## Demo Credentials (Recruiter Access)
+
+To explore the **Admin Dashboard** (Product, Category, and Order Management) on the live demo, use the following pre-configured demo account:
+* **Email:** `abdohalem305@gmail.com` *
+* **Password:** `1234@Abdo` *
 ---
 
 ## Overview
