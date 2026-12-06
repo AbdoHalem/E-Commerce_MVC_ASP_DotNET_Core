@@ -10,3 +10,18 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 });
+
+// Handle CSP-compliant confirmation dialogs on buttons and forms
+document.addEventListener("click", function (e) {
+    const btn = e.target.closest("button[data-confirm]");
+    if (btn && !confirm(btn.dataset.confirm)) {
+        e.preventDefault();
+    }
+});
+
+document.addEventListener("submit", function (e) {
+    const msg = e.target.dataset && e.target.dataset.confirm;
+    if (msg && !confirm(msg)) {
+        e.preventDefault();
+    }
+});
