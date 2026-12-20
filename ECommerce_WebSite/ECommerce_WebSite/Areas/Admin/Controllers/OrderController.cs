@@ -1,4 +1,5 @@
-﻿using ECommerce_WebSite.Areas.Admin.ViewModels;
+using ECommerce_WebSite.Payments;
+using ECommerce_WebSite.Areas.Admin.ViewModels;
 using Entities.Models;
 using Entities.UnitOfWork;
 using Microsoft.AspNetCore.Authorization;
@@ -12,9 +13,11 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
     public class OrderController : Controller
     {
         private readonly IUnitOfWork _unitOfWork;
-        public OrderController(IUnitOfWork unitOfWork)
+        private readonly IOrderPaymentService _payments;
+        public OrderController(IUnitOfWork unitOfWork, IOrderPaymentService payments)
         {
             _unitOfWork = unitOfWork;
+            _payments = payments;
         }
 
         // ======================== Actions ========================
@@ -46,9 +49,11 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
             return View(allOrders);
         }
 
-        /**
-         * DETAILS: View order items and shipping info
-         */
+        /// <summary>
+        /// View order items and shipping info
+        /// </summary>
+        /// <param name="id"></param>
+        /// <returns></returns>
         [HttpGet]
         public async Task<IActionResult> Details(int id)
         {
@@ -64,6 +69,7 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
 
             var address = await _unitOfWork.addressRepo.GetByIdAsync(order.ShippingAddressId);
 
+            var payment = await _unitOfWork.paymentRepo.Query(p => p.OrderId == id).SingleOrDefaultAsync();
             var viewModel = new AdminOrderDetailsVM
             {
                 OrderId = order.Id,
@@ -71,58 +77,38 @@ namespace ECommerce_WebSite.Areas.Admin.Controllers
                 OrderDate = order.OrderDate,
                 TotalAmount = order.TotalAmount,
                 Status = order.Status,
+                PaymentStatus = payment?.Status,
+                ReviewReason = payment?.ReviewReason,
+                PaymentIntentId = payment?.PaymentIntentId,
+                CheckoutSessionId = payment?.CheckoutSessionId,
                 ShippingAddress = address!,
                 Items = orderItems
             };
             return View(viewModel);
         }
 
-        /**
-         * UPDATE STATUS: Change order status
-         */
-        // ==========================================
-        // UPDATE STATUS: Change order status
-        // ==========================================
+        /// <summary>
+        /// Change order status
+        /// </summary>
+        /// <param name="orderId"></param>
+        /// <param name="newStatus"></param>
+        /// <returns></returns>
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdateStatus(int orderId, OrderStatus newStatus)
         {
-            var order = await _unitOfWork.orderRepo.GetByIdAsync(orderId);
-            if (order == null)
-                return NotFound();
-
-            await using var transaction = await _unitOfWork.BeginTransactionAsync();
             try
             {
-                // Restore stock atomically if cancelling a non-cancelled order
-                if (newStatus == OrderStatus.Cancelled && order.Status != OrderStatus.Cancelled)
-                {
-                    var orderItems = await _unitOfWork.orderItemRepo.FindAllAsync(
-                        oi => oi.OrderId == orderId,
-                        asNoTracking: false,
-                        oi => oi.Product);
-
-                    foreach (var item in orderItems)
-                    {
-                        if (item.Product != null)
-                        {
-                            item.Product.StockQuantity += item.Quantity;
-                            _unitOfWork.productRepo.Update(item.Product);
-                        }
-                    }
-                }
-
-                order.Status = newStatus;
-                _unitOfWork.orderRepo.Update(order);
-
-                await _unitOfWork.SaveTransactAsync();
-                await transaction.CommitAsync();
-
+                if (!await _payments.ChangeStatusAsync(orderId, newStatus, customer: null, admin: User.IsInRole("Admin")))
+                    return BadRequest("Invalid order transition.");
                 TempData["SuccessMessage"] = $"Order status successfully updated to {newStatus}!";
+            }
+            catch (RefundException ex)
+            {
+                TempData["ErrorMessage"] = ex.Message;
             }
             catch (DbUpdateConcurrencyException)
             {
-                await transaction.RollbackAsync();
                 TempData["ErrorMessage"] = "Order or stock was modified concurrently. Please refresh and try again.";
             }
 

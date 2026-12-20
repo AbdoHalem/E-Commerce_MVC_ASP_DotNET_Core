@@ -1,4 +1,4 @@
-﻿@model ECommerce_WebSite.Areas.Admin.ViewModels.AdminOrderDetailsVM
+@model ECommerce_WebSite.Areas.Admin.ViewModels.AdminOrderDetailsVM
 @{
     ViewData["Title"] = "Order Details";
 }
@@ -10,6 +10,28 @@
         <a asp-action="Index" class="btn btn-outline-secondary"><i class="bi bi-arrow-left"></i> Back to Orders</a>
     </div>
 
+    @if (TempData["ErrorMessage"] is string error)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+    @if (Model.PaymentStatus == Entities.Models.PaymentStatus.Review || !string.IsNullOrWhiteSpace(Model.ReviewReason))
+    {
+        <section class="alert alert-warning" aria-labelledby="review-heading">
+            <h3 id="review-heading" class="h5">Payment needs review</h3>
+            <p>@(string.IsNullOrWhiteSpace(Model.ReviewReason) ? "No reason was recorded for this review." : Model.ReviewReason)</p>
+            <dl class="row mb-2">
+                <dt class="col-sm-3">Payment intent ID</dt>
+                <dd class="col-sm-9 text-break"><code class="text-dark">@(Model.HasPaymentIntent ? Model.PaymentIntentId : "Unavailable")</code></dd>
+                <dt class="col-sm-3">Checkout session ID</dt>
+                <dd class="col-sm-9 text-break"><code class="text-dark">@(string.IsNullOrWhiteSpace(Model.CheckoutSessionId) ? "Unavailable" : Model.CheckoutSessionId)</code></dd>
+            </dl>
+            <p class="mb-0">Verify the transaction in Stripe Test Mode before taking action.</p>
+            @if (Model.Status == Entities.Models.OrderStatus.Cancelled)
+            {
+                <strong>This order is cancelled. Stock has already been restored.</strong>
+            }
+        </section>
+    }
     @if (TempData["SuccessMessage"] != null)
     {
         <div class="alert alert-success alert-dismissible fade show" role="alert">
@@ -33,6 +55,10 @@
                         <div class="col-sm-6 mb-3">
                             <span class="text-muted d-block">Current Status:</span>
                             <strong class="text-uppercase border px-2 py-1 rounded border-secondary">@Model.Status</strong>
+                            @if (Model.PaymentStatus.HasValue)
+                            {
+                                <span class="d-block mt-2">Payment status @Model.PaymentStatus</span>
+                            }
                         </div>
                         <div class="col-sm-12">
                             <span class="text-muted d-block">Shipping Address:</span>
@@ -89,22 +115,39 @@
                     <h5 class="mb-0"><i class="bi bi-pencil-square"></i> Update Status</h5>
                 </div>
                 <div class="card-body">
-                    <form asp-action="UpdateStatus" method="post">
-                        <input type="hidden" name="orderId" value="@Model.OrderId" />
-
-                        <div class="form-group mb-3">
-                            <label class="form-label fw-bold">Select New Status</label>
-                            <select name="newStatus" class="form-select" asp-items="Html.GetEnumSelectList<Entities.Models.OrderStatus>()" asp-for="Status">
+                    @{
+                        var transitions = Enum.GetValues<Entities.Models.OrderStatus>()
+                            .Where(x => ECommerce_WebSite.Payments.PaymentRules.CanChange(Model.Status, x)).ToArray();
+                    }
+                    @if (transitions.Length == 0)
+                    {
+                        <p class="mb-0">No manual status changes are available.</p>
+                    }
+                    else
+                    {
+                        <form asp-action="UpdateStatus" method="post">
+                            <input type="hidden" name="orderId" value="@Model.OrderId" />
+                            <label for="newStatus" class="form-label fw-bold">Select an action</label>
+                            <select id="newStatus" name="newStatus" class="form-select mb-3" required>
+                                <option value="">Choose an action</option>
+                                @foreach (var status in transitions)
+                                {
+                                    var label = status switch
+                                    {
+                                        Entities.Models.OrderStatus.Refunded when !Model.HasPaymentIntent => "Mark refunded and restore stock (no Stripe intent)",
+                                        Entities.Models.OrderStatus.Refunded when Model.Status == Entities.Models.OrderStatus.RefundPending => "Retry full refund",
+                                        Entities.Models.OrderStatus.Refunded => "Full refund and restore stock",
+                                        Entities.Models.OrderStatus.Cancelled => "Cancel and restore stock (no refund)",
+                                        Entities.Models.OrderStatus.Processing => "Approve for processing",
+                                        _ => $"Mark as {status}"
+                                    };
+                                    <option value="@status">@label</option>
+                                }
                             </select>
-                        </div>
-
-                        <div class="alert alert-warning small">
-                            <i class="bi bi-exclamation-triangle"></i>
-                            Note: If you change the status to <strong>Cancelled</strong>, the items' quantities will be automatically restored to the product stock.
-                        </div>
-
-                        <button type="submit" class="btn btn-primary w-100 fw-bold">Update Order</button>
-                    </form>
+                            <button type="submit" class="btn btn-primary w-100 fw-bold"
+                                    data-confirm="Apply this action to the order? Refunds cannot be undone.">Update Order</button>
+                        </form>
+                    }
                 </div>
             </div>
         </div>

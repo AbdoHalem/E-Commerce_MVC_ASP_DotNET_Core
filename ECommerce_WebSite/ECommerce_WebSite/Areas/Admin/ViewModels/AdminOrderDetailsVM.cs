@@ -1,4 +1,4 @@
-﻿using Entities.Models;
+using Entities.Models;
 
 namespace ECommerce_WebSite.Areas.Admin.ViewModels
 {
@@ -9,6 +9,11 @@ namespace ECommerce_WebSite.Areas.Admin.ViewModels
         public DateTime OrderDate { get; set; }
         public decimal TotalAmount { get; set; }
         public OrderStatus Status { get; set; }
+        public PaymentStatus? PaymentStatus { get; set; }
+        public string? ReviewReason { get; set; }
+        public string? PaymentIntentId { get; set; }
+        public string? CheckoutSessionId { get; set; }
+        public bool HasPaymentIntent => !string.IsNullOrWhiteSpace(PaymentIntentId);
 
         // Shipping address for this specific order
         public Address ShippingAddress { get; set; }
