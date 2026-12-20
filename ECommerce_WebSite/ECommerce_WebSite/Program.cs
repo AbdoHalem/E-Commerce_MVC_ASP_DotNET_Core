@@ -1,3 +1,4 @@
+using ECommerce_WebSite.Payments;
 using ECommerce_WebSite.Extensions;
 using Entities.Data;
 using Entities.Models;
@@ -49,6 +50,12 @@ namespace ECommerce_WebSite
             // Register the repositories & unit of work
             builder.Services.AddScoped(typeof(IEntityRepo<>), typeof(EntityRepo<>));
             builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
+
+            builder.Services.AddScoped<IPaymentGatewayService, StripeGateway>();
+            builder.Services.AddScoped<IWebhookEventStore, WebhookEventStore>();
+            builder.Services.AddScoped<IOrderPaymentService, OrderPaymentService>();
+            builder.Services.AddHostedService<ReservationCleanup>();
+            builder.Services.AddHealthChecks();
 
             // Hardened Session Cookie Settings
             builder.Services.AddSession(options =>
@@ -175,7 +182,7 @@ namespace ECommerce_WebSite
                     "script-src 'self'; " +
                     "font-src 'self' https://cdn.jsdelivr.net; " +
                     "img-src 'self' data: https://res.cloudinary.com; " +
-                    "frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+                    "frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com";
                 await next();
             });
             #endregion
@@ -203,6 +210,7 @@ namespace ECommerce_WebSite
             app.UseAuthorization();
             #endregion
 
+            app.MapHealthChecks("/health");
             // 1. Map the Area route FIRST
             app.MapControllerRoute(
                 name: "areas",
