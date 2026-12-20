@@ -1,4 +1,4 @@
-﻿using Entities.Models;
+using Entities.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -16,7 +16,8 @@ namespace Entities.Data
         {
 
         }
-        // Entities
+        public DbSet<PaymentAttempt> PaymentAttempts => Set<PaymentAttempt>();
+        public DbSet<WebhookEvent> WebhookEvents => Set<WebhookEvent>();
         //public DbSet<App_User> App_Users {  get; set; }   // DbSet for the App_User entity, representing the App_User table in the database
         public DbSet<Address> Addresses { get; set; }   // DbSet for the Address entity, representing the Address table in the database
         public DbSet<Order> Orders { get; set; }   // DbSet for the Order entity, representing the Order table in the database
@@ -68,6 +69,10 @@ namespace Entities.Data
                 // Emulate SQL Server auto-generated RowVersion when running on SQLite in tests
                 if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
                 {
+                    // SQLite does not regenerate row versions on update.
+                    builder.Entity<Order>().Property(i => i.Status).IsConcurrencyToken();
+                    builder.Entity<Order>().Property(i => i.RowVersion).HasDefaultValueSql("randomblob(8)");
+                    builder.Entity<Order_Item>().Property(i => i.RowVersion).HasDefaultValueSql("randomblob(8)");
                     p.Property(i => i.RowVersion).HasDefaultValueSql("randomblob(8)");
                 }
             });

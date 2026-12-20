@@ -1,4 +1,4 @@
-﻿using Entities.Models;
+using Entities.Models;
 using Entities.Repos;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -10,6 +10,7 @@ namespace Entities.UnitOfWork
         #region Properties for the Repos
         public IEntityRepo<App_User> userRepo { get; }
         public IEntityRepo<Address> addressRepo { get;  }
+        public IEntityRepo<PaymentAttempt> paymentRepo { get; }
         public IEntityRepo<Order> orderRepo { get; }
         public IEntityRepo<Order_Item> orderItemRepo { get; }
         public IEntityRepo<Product> productRepo { get; }

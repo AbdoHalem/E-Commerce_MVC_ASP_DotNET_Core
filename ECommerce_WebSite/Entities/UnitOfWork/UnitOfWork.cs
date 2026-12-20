@@ -1,4 +1,4 @@
-﻿using Entities.Data;
+using Entities.Data;
 using Entities.Models;
 using Entities.Repos;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -25,6 +25,7 @@ namespace Entities.UnitOfWork
         #region Lazy initialization for Repositories (Only create them if requested)
         public IEntityRepo<App_User> userRepo => _userRepo ??= new EntityRepo<App_User>(_context);
         public IEntityRepo<Address> addressRepo => _addressRepo ??= new EntityRepo<Address>(_context);
+        public IEntityRepo<PaymentAttempt> paymentRepo => new EntityRepo<PaymentAttempt>(_context);
         public IEntityRepo<Order> orderRepo => _orderRepo ??= new EntityRepo<Order>(_context);
         public IEntityRepo<Order_Item> orderItemRepo => _orderItemRepo ??= new EntityRepo<Order_Item>(_context);
         public IEntityRepo<Product> productRepo => _productRepo ??= new EntityRepo<Product>(_context);

@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 
@@ -10,7 +10,7 @@ namespace Entities.Models
         Processing = 2,
         Shipped = 3,
         Delivered = 4,
-        Cancelled = 5
+        Cancelled = 5, AwaitingPayment = 6, PaymentReview = 7, Refunded = 8, RefundPending = 9
     }
     public class Order
     {
@@ -26,7 +26,7 @@ namespace Entities.Models
         public OrderStatus Status { get; set; }
         public DateTime OrderDate { get; set; }
         public Decimal TotalAmount { get; set; }
-        // Navigation Properties
+        public PaymentAttempt? Payment { get; set; }
         public virtual ICollection<Order_Item> Items { get; set; } = new HashSet<Order_Item>();
         public virtual Address Address { get; set; }
         public virtual App_User User { get; set; }
