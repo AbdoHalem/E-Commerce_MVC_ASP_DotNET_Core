@@ -1,4 +1,6 @@
-﻿using ECommerce_WebSite.Controllers;
+using ECommerce_WebSite.Payments;
+using Microsoft.Extensions.Logging.Abstractions;
+using ECommerce_WebSite.Controllers;
 using ECommerce_WebSite.Extensions;
 using ECommerce_WebSite.Models.ViewModels;
 using ECommerce_WebSite.Tests.Helpers;
@@ -43,7 +45,14 @@ namespace ECommerce_WebSite.Tests.Controllers
             _mockUnitOfWork.Setup(u => u.addressRepo).Returns(_mockAddressRepo.Object);
             _mockUnitOfWork.Setup(u => u.BeginTransactionAsync()).ReturnsAsync(_mockTransaction.Object);
 
-            _controller = new OrderController(_mockUnitOfWork.Object);
+            var payments = new Mock<IEntityRepo<PaymentAttempt>>();
+            payments.Setup(x => x.FindAllAsync(It.IsAny<Expression<Func<PaymentAttempt, bool>>>(), false,
+                It.IsAny<Expression<Func<PaymentAttempt, object>>[]>())).ReturnsAsync([]);
+            _mockUnitOfWork.SetupGet(x => x.paymentRepo).Returns(payments.Object);
+            var gateway = new Mock<IPaymentGatewayService>();
+            gateway.Setup(x => x.CreateAsync(It.IsAny<PaymentAttempt>())).ReturnsAsync(new HostedCheckout("cs", "https://checkout.stripe.com/test"));
+            _controller = new OrderController(_mockUnitOfWork.Object, new OrderPaymentService(
+                _mockUnitOfWork.Object, gateway.Object, Mock.Of<IWebhookEventStore>(), NullLogger<OrderPaymentService>.Instance));
             _session = ControllerTestHelper.SetupControllerContext(_controller, TestUserId);
         }
 
@@ -125,8 +134,7 @@ namespace ECommerce_WebSite.Tests.Controllers
             var result = await _controller.Checkout(new CheckoutVM { SelectedAddressId = 1 });
 
             // Assert
-            var redirect = result.Should().BeOfType<RedirectToActionResult>().Subject;
-            redirect.ActionName.Should().Be("Index");
+            result.Should().BeOfType<RedirectResult>().Which.Url.Should().Be("https://checkout.stripe.com/test");
 
             // 1. Verify fresh DB price was used (2 * 5000 = 10000, NOT 200)
             capturedOrder.Should().NotBeNull();
@@ -137,7 +145,7 @@ namespace ECommerce_WebSite.Tests.Controllers
             dbProduct.StockQuantity.Should().Be(8);
 
             // 3. Verify transaction committed & session cleared
-            _mockUnitOfWork.Verify(u => u.SaveTransactAsync(), Times.Once);
+            _mockUnitOfWork.Verify(u => u.SaveTransactAsync(), Times.Exactly(2));
             _mockTransaction.Verify(t => t.CommitAsync(default), Times.Once);
             _session.GetJson<List<CartItemVM>>(CartSessionKey).Should().BeNull();
         }

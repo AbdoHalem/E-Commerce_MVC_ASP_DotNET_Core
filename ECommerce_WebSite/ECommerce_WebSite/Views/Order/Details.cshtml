@@ -1,4 +1,5 @@
-﻿@model OrderDetailsVM
+@using System.Globalization
+@model OrderDetailsVM
 @{
 	ViewData["Title"] = "Order " + Model.OrderNumber;
 }
@@ -14,7 +15,7 @@
     <div class="card box-shadow mt-3">
         <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
             <h4 class="mb-0">Order Reference: @Model.OrderNumber</h4>
-            <span>Date: @Model.OrderDate.ToString("dd/MM/yyyy")</span>
+            <span>Date: <span dir="ltr">@Model.OrderDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)</span></span>
         </div>
         <div class="card-body">
             <div class="row mb-4">
@@ -36,9 +37,10 @@
                         }
                         else
                         {
-                            <span class="badge bg-secondary"><i class="bi bi-check-circle"></i> @Model.Status.ToString()</span>
+                            <span class="badge bg-secondary">@Model.Status</span>
                         }
                     </p>
+                    @await Html.PartialAsync("_CancelOrder", (Model.OrderId, Model.Status))
                 </div>
             </div>
 
@@ -57,7 +59,25 @@
                         @foreach (var item in Model.Items)
                         {
                             <tr>
-                                <td>@item.Product?.Name</td>
+                                <td>
+                                    <div class="d-flex align-items-center gap-3">
+                                        @if (!string.IsNullOrWhiteSpace(item.Product?.ImageUrl))
+                                        {
+                                            <img src="@item.Product.ImageUrl"
+                                                 alt="@item.Product?.Name"
+                                                 class="rounded border"
+                                                 style="width: 56px; height: 56px; object-fit: cover;" />
+                                        }
+                                        else
+                                        {
+                                            <div class="bg-light border rounded d-flex align-items-center justify-content-center text-muted"
+                                                 style="width: 56px; height: 56px;">
+                                                <i class="bi bi-image"></i>
+                                            </div>
+                                        }
+                                        <span class="fw-semibold">@item.Product?.Name</span>
+                                    </div>
+                                </td>
                                 <td class="text-center">@item.UnitPrice.ToString("C")</td>
                                 <td class="text-center">@item.Quantity</td>
                                 <td class="text-end fw-bold">@item.LineTotal.ToString("C")</td>

@@ -1,4 +1,4 @@
-﻿@model IEnumerable<Order>
+@model IEnumerable<Order>
 @{
     ViewData["Title"] = "Orders";
 }
@@ -52,6 +52,10 @@
                                 {
                                     <span class="badge bg-warning text-dark">Pending</span>
                                 }
+                                else if (order.Status is Entities.Models.OrderStatus.AwaitingPayment or Entities.Models.OrderStatus.PaymentReview or Entities.Models.OrderStatus.RefundPending)
+                                {
+                                    <span class="badge bg-warning text-dark">@order.Status</span>
+                                }
                                 else if (order.Status == Entities.Models.OrderStatus.Cancelled)
                                 {
                                     <span class="badge bg-danger">Cancelled</span>
@@ -67,13 +71,7 @@
                             <td class="align-middle text-center d-flex justify-content-center gap-2 border-0">
                                 <a asp-action="Details" asp-route-id="@order.Id" class="btn btn-outline-primary btn-sm">View Details</a>
 
-                                @if (order.Status == Entities.Models.OrderStatus.Pending)
-                                {
-                                    <form asp-action="Cancel" method="post" class="d-inline" data-confirm="return confirm('Are you sure you want to cancel this order? This action cannot be undone.');">
-                                        <input type="hidden" name="id" value="@order.Id" />
-                                        <button type="submit" class="btn btn-outline-danger btn-sm">Cancel Order</button>
-                                    </form>
-                                }
+                                @await Html.PartialAsync("_CancelOrder", (order.Id, order.Status))
                             </td>
                         </tr>
                     }

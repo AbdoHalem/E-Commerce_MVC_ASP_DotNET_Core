@@ -1,0 +1,13 @@
+@using ECommerce_WebSite.Payments
+@using Entities.Models
+@model (int Id, OrderStatus Status)
+@if (PaymentRules.CustomerCancellation(Model.Status) is OrderStatus target)
+{
+    var refund = target == OrderStatus.Refunded;
+    <form asp-action="Cancel" method="post" class="d-inline"
+          data-confirm="@(refund ? "Cancel this order and request a full refund?" : "Cancel this order?")">
+        <input type="hidden" name="id" value="@Model.Id" />
+        <input type="hidden" name="refund" value="@(refund ? "true" : "false")" />
+        <button type="submit" class="btn btn-outline-danger btn-sm">@(refund ? "Cancel & Refund" : "Cancel Order")</button>
+    </form>
+}
