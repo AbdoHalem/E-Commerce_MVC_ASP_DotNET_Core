@@ -1,4 +1,4 @@
-﻿using Entities.Models;
+using Entities.Models;
 using Microsoft.AspNetCore.Identity;
 
 namespace ECommerce_WebSite.Extensions
@@ -25,18 +25,13 @@ namespace ECommerce_WebSite.Extensions
                 }
             }
 
-            // Read Admin Email securely from Configuration (User Secrets / Env Vars)
-            string? adminEmail = configuration["AdminSettings:Email"];
-
-            if (!string.IsNullOrWhiteSpace(adminEmail))
+            var environment = serviceProvider.GetRequiredService<IHostEnvironment>();
+            var userId = configuration["DevelopmentAdmin:UserId"];
+            if (environment.IsDevelopment() && !string.IsNullOrWhiteSpace(userId))
             {
-                var adminUser = await userManager.FindByEmailAsync(adminEmail);
-                // Check if the user already has the Admin role
-                if (adminUser != null && !await userManager.IsInRoleAsync(adminUser, "Admin"))
-                {
-                    // Assign the Admin role
-                    await userManager.AddToRoleAsync(adminUser, "Admin");
-                }
+                var user = await userManager.FindByIdAsync(userId);
+                if (user != null && !await userManager.IsInRoleAsync(user, "Admin"))
+                    await userManager.AddToRoleAsync(user, "Admin");
             }
         }
     }
